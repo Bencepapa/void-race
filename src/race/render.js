@@ -259,8 +259,12 @@ export class RaceView {
         const W = canvas.width, H = canvas.height, size = Math.max(0.55, Math.min(1.25, Math.min(innerWidth * 0.75, innerHeight) / 760));
         const zoom = (17.5 / (1 + speed * 0.016) - focus.z * 0.35) * size;
         cam.z += (zoom - cam.z) * Math.min(1, dt * 2.5);
-        cam.x += (b.pos.x + b.vel.x * 0.42 - cam.x) * Math.min(1, dt * 5);
-        cam.y += (b.pos.y + b.vel.y * 0.42 - cam.y) * Math.min(1, dt * 5);
+        // look ahead, but on a small screen keep the car well inside it; held
+        // upright with touch controls, the picture is centred above the thumbs
+        const thumbs = document.body.classList.contains('touch') && innerHeight > innerWidth ? innerHeight * 0.2 : 0;
+        const far = Math.min(1, ((innerHeight - thumbs) * 0.22) / cam.z / Math.max(1, Math.abs(b.vel.y) * 0.42), (innerWidth * 0.26) / cam.z / Math.max(1, Math.abs(b.vel.x) * 0.42)) * 0.42;
+        cam.x += (b.pos.x + b.vel.x * far - cam.x) * Math.min(1, dt * 5);
+        cam.y += (b.pos.y + b.vel.y * far - thumbs / 2 / cam.z - cam.y) * Math.min(1, dt * 5);
         const s = (this.s = cam.z * this.dpr), shake = cam.shake ** 2 * 0.9;
         const ox = cam.x + (Math.random() - 0.5) * shake, oy = cam.y + (Math.random() - 0.5) * shake;
         this.tf = [s, 0, 0, -s, W / 2 - ox * s, H / 2 + oy * s];

@@ -24,7 +24,12 @@ upgrades.
 | R | back on the track |
 | P / M | pause / mute |
 
-On phones and tablets there are on-screen buttons.
+On phones and tablets the left thumb steers with a stick (the car goes where you
+point it, or left/right only: pick in the garage) and the right one fires, brakes
+and drops things. The car accelerates by itself and slows down for sharp bends.
+
+After a crash, a swim or getting lost the car is soon put back on the road, a
+little ahead and already rolling, and the opponents wait up a bit.
 
 ## Run locally
 
@@ -40,6 +45,7 @@ then open <http://localhost:5173>.
 
 - `src/race/sim.js` – the whole race without any drawing (also runs in Node)
 - `src/race/driver.js` – the opponents
+- `src/race/assist.js` – touch steering and automatic throttle
 - `src/race/tracks.js`, `track.js` – the circuits
 - `src/race/render.js` – the picture, light and shadow
 - `src/race/cars.js` – cars, upgrades and equipment

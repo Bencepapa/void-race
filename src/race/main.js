@@ -5,6 +5,7 @@ import { TRACKS } from './tracks.js';
 import { buildTrack } from './track.js';
 import { Race } from './sim.js';
 import { RaceView, SKIES, loadCarSprites, loadAsphalt, drawIcon } from './render.js';
+import { TouchDriver } from './assist.js';
 import { RaceAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +18,7 @@ const clock = (t) => (t == null ? '–:––.––' : `${Math.floor(t / 60)}:$
 const money = (n) => `${n.toLocaleString('hu-HU')} kr`;
 
 // ---------- saved garage ----------
-const save = { credits: 600, car: 'wolf', track: 'docks', light: null, laps: 3, skill: 'normal', kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 }, up: {}, best: {}, muted: false };
+const save = { credits: 600, car: 'wolf', track: 'docks', light: null, laps: 3, skill: 'normal', kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 }, up: {}, best: {}, muted: false, stick: 'point' };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {}); } catch { /* first visit, or storage is off */ }
 if (!CARS.some((c) => c.id === save.car)) save.car = 'wolf';
 if (!TRACKS.some((t) => t.id === save.track)) save.track = 'docks';
@@ -98,7 +99,17 @@ function drawOptions() {
     pills($('light'), 'light', Object.entries(SKIES).map(([id, s]) => [id, s.name]), save.light ?? def.light, (v) => { save.light = v; store(); });
     pills($('laps'), 'laps', [[1, '1'], [3, '3'], [5, '5']], save.laps, (v) => { save.laps = +v; store(); });
     pills($('skill'), 'skill', Object.entries(SKILLS).map(([id, s]) => [id, s.name]), save.skill, (v) => { save.skill = v; store(); });
+    drawStickMode();
     $('best').textContent = `Legjobb köröd itt: ${clock(save.best[save.track])}`;
+}
+const STICKS = {
+    point: ['Amerre tolod', 'A kocsi arra fordul, amerre a kart tolod a képernyőn. Magától gyorsít, és az éles kanyar előtt lassít.'],
+    wheel: ['Balra / jobbra', 'A kar kormányként működik. A kocsi magától gyorsít, és az éles kanyar előtt lassít.'],
+};
+function drawStickMode() {
+    if (!STICKS[save.stick]) save.stick = 'point';
+    $('stick-about').textContent = STICKS[save.stick][1];
+    pills($('stick-mode'), 'stick', Object.entries(STICKS).map(([id, [name]]) => [id, name]), save.stick, (v) => { save.stick = v; $('stick-about').textContent = STICKS[v][1]; store(); });
 }
 function drawGarage() {
     const c = CARS.find((x) => x.id === save.car), up = upsOf(c.id), lv = (k) => up[k] ?? 0;
@@ -163,21 +174,70 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && state === 'paused') return; // the dialog closes itself
     if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) pause(state === 'race'); e.preventDefault(); return; }
     if (state !== 'race') return;
-    if (e.code === 'KeyR' && !e.repeat && race.t > 0 && race.player && !race.player.dead && !race.player.finished) race.respawn(race.player);
+    if (e.code === 'KeyR' && !e.repeat) rescue();
     if (e.code === 'KeyM' && !e.repeat) mute();
     if (KEYS[e.code]) { held.add(KEYS[e.code]); e.preventDefault(); }
 });
 addEventListener('keyup', (e) => held.delete(KEYS[e.code]));
-addEventListener('blur', () => { held.clear(); touch.clear(); if (state === 'race') pause(true); });
-for (const b of document.querySelectorAll('[data-act]')) {
-    const act = b.dataset.act, off = () => { touch.delete(act); b.classList.remove('on'); };
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); touch.add(act); b.classList.add('on'); });
-    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, off);
+addEventListener('blur', () => { held.clear(); letGo(); if (state === 'race') pause(true); });
+function rescue() { const me = race?.player; if (state === 'race' && race.t > 0 && me && !me.dead && !me.finished) race.rescue(me); }
+$('rescue').addEventListener('click', rescue);
+
+// Buttons: the thumb may slide between those you hold down (fire, nitro, brake).
+const buttons = new Map([...document.querySelectorAll('[data-act]')].map((b) => [b.dataset.act, b])), fingers = new Map();
+const HOLD = ['gun', 'nitro', 'down'];
+function press(id, act) {
+    if (act) fingers.set(id, act); else fingers.delete(id);
+    touch.clear();
+    for (const a of fingers.values()) touch.add(a);
+    for (const [a, b] of buttons) b.classList.toggle('on', touch.has(a));
+}
+for (const [act, b] of buttons) {
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(e.pointerId, act); });
+    b.addEventListener('pointermove', (e) => {
+        const now = fingers.get(e.pointerId);
+        if (!HOLD.includes(now)) return;
+        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-act]')?.dataset.act;
+        if (over !== now && HOLD.includes(over)) press(e.pointerId, over);
+    });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, (e) => press(e.pointerId, null));
     b.addEventListener('contextmenu', (e) => e.preventDefault());
 }
+// Stick: appears where the thumb lands and follows if it wanders too far.
+const stick = { x: 0, y: 0, id: null, cx: 0, cy: 0 }, REACH = 48;
+let pilot = null;
+function moveStick(e) {
+    let dx = e.clientX - stick.cx, dy = e.clientY - stick.cy;
+    const d = Math.hypot(dx, dy);
+    if (d > REACH) { const k = REACH / d; stick.cx += dx * (1 - k); stick.cy += dy * (1 - k); dx *= k; dy *= k; }
+    stick.x = dx / REACH; stick.y = -dy / REACH;
+    const r = $('stick').getBoundingClientRect();
+    Object.assign($('base').style, { left: `${stick.cx - r.left}px`, bottom: `${r.bottom - stick.cy}px` });
+    $('knob').style.transform = `translate(${dx}px, ${dy}px)`;
+}
+function dropStick() {
+    stick.x = stick.y = 0; stick.id = null;
+    $('base').classList.remove('on'); $('base').removeAttribute('style'); $('knob').removeAttribute('style');
+}
+function letGo() { fingers.clear(); press(null, null); dropStick(); }
+$('stick').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (stick.id !== null) return;
+    $('stick').setPointerCapture(e.pointerId);
+    stick.id = e.pointerId; stick.cx = e.clientX; stick.cy = e.clientY;
+    $('base').classList.add('on');
+    moveStick(e);
+});
+$('stick').addEventListener('pointermove', (e) => { if (e.pointerId === stick.id) moveStick(e); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('stick').addEventListener(t, (e) => { if (e.pointerId === stick.id) dropStick(); });
+$('stick').addEventListener('contextmenu', (e) => e.preventDefault());
 let steer = 0;
 function readInput(dt) {
     const on = (k) => held.has(k) || touch.has(k);
+    if (document.body.classList.contains('touch') && !['up', 'down', 'left', 'right'].some((k) => held.has(k))) {
+        const c = pilot.control(stick, { nitro: on('nitro'), brake: on('down') }, dt, save.stick);
+        return { ...c, handbrake: on('hand'), gun: on('gun'), rocket: on('rocket'), mine: on('mine'), oil: on('oil'), nitro: on('nitro') && !on('down') };
+    }
     // keys are all or nothing: ease the wheel over, less lock at speed
     const v = Math.hypot(race.player.car.body.vel.x, race.player.car.body.vel.y);
     const want = ((on('left') ? 1 : 0) - (on('right') ? 1 : 0)) * (1 - Math.min(0.5, v / 95));
@@ -201,7 +261,7 @@ function startRace() {
     race = new Race(track, others, { laps: save.laps, seed, skill: SKILLS[save.skill].skill });
     view = new RaceView($('view'), race, save.light ?? def.light, art);
     steer = 0; acc = 0; overFor = 0; lastBeep = 9;
-    held.clear(); touch.clear();
+    held.clear(); letGo(); pilot = new TouchDriver(race, race.player);
     $('feed').replaceChildren(); $('message').textContent = '';
     const map = $('map'), g = map.getContext('2d');
     map.width = 340; map.height = 230;
@@ -221,7 +281,7 @@ function show(s) {
     if (s === 'menu') $('start').focus({ preventScroll: true });
     if (s !== 'race') audio.set({ speed: 0, throttle: 0 });
 }
-function pause(on) { if (on) audio.ctx?.suspend(); else audio.ctx?.resume(); held.clear(); show(on ? 'paused' : 'race'); }
+function pause(on) { if (on) audio.ctx?.suspend(); else audio.ctx?.resume(); held.clear(); letGo(); show(on ? 'paused' : 'race'); }
 function quit() { audio.ctx?.resume(); audio.engineOff(); race = view = null; show('menu'); drawMenu(); }
 
 const HOW = { géppuska: 'szétlőtte', robbanás: 'felrobbantotta', ütközés: 'összetörte', tűz: 'felgyújtotta', víz: 'a vízbe lökte', esés: 'összetörte' };
@@ -284,6 +344,12 @@ for (const k of ['rocket', 'mine', 'oil']) {
     $('gear').append(d);
     hudGear[k] = { d, n };
 }
+const padGear = {}, padNitro = document.querySelector('[data-act="nitro"]'); // the same counts on the touch buttons
+for (const k of ['rocket', 'mine', 'oil']) {
+    const b = document.querySelector(`[data-act="${k}"]`), n = el('b', '', '0');
+    b.append(icon(k, 20), n);
+    padGear[k] = { b, n };
+}
 const set = (id, text) => { const e = $(id); if (e.textContent !== String(text)) e.textContent = text; };
 function drawHud(dt) {
     const me = race.player, v = Math.hypot(me.car.body.vel.x, me.car.body.vel.y);
@@ -296,6 +362,8 @@ function drawHud(dt) {
     set('speed', Math.round(v * 3.6)); set('ammo', me.ammo); set('hp-num', Math.ceil(me.hp));
     $('hp').style.width = `${(me.hp / me.maxHp) * 100}%`; $('hp').className = me.hp / me.maxHp < 0.35 ? 'low' : '';
     $('nitro').style.width = `${me.nitro}%`;
+    for (const k in padGear) { const n = me[k]; if (padGear[k].n.textContent !== String(n)) padGear[k].n.textContent = n; padGear[k].b.classList.toggle('none', !n); }
+    padNitro.classList.toggle('none', me.nitro <= 0);
     for (const k in hudGear) { const n = me[k]; if (hudGear[k].n.textContent !== String(n)) hudGear[k].n.textContent = n; hudGear[k].d.classList.toggle('none', !n); }
     // countdown and messages
     if (race.t < 0) {
@@ -309,7 +377,7 @@ function drawHud(dt) {
     }
     if (sayFor > 0) { sayFor -= dt; if (sayFor <= 0) $('message').textContent = ''; }
     const hunted = race.rockets.some((k) => k.target === me);
-    set('warn', hunted ? 'RAKÉTA KÖVET!' : me.wrong ? 'ROSSZ IRÁNY!' : me.off > 2 ? 'R: vissza a pályára' : '');
+    set('warn', hunted ? 'RAKÉTA KÖVET!' : me.wrong ? 'ROSSZ IRÁNY!' : me.lost > 0.7 || me.stuck > 0.6 ? 'Vissza az útra…' : '');
     // map
     const g = $('map').getContext('2d');
     g.putImageData(mapBase, 0, 0);

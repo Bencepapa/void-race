@@ -19,6 +19,11 @@ const ROCKET_TURN = 2.9;
 const ITEM_RESPAWN = 14;
 const OIL_LIFE = 45;
 const SAFE_GEAR = 1.2;      // s before your own mine / oil can hurt you
+// Getting the player back into the race after a crash
+const STUCK_TIME = 1.4;     // s pushing against something
+const LOST_TIME = 2;        // s off the road or the wrong way round
+const WALL_DAMAGE = 0.3;    // walls cost the player speed rather than the race
+const RESCUE_AHEAD = 14, RESCUE_SPEED = 20, RESCUE_WAIT = 7; // m, m/s, s between two that also move you ahead
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Point p inside an oriented box e (grown by m)?
@@ -40,6 +45,8 @@ export class Race {
         this.clutter = track.clutter;
         this.over = false;
         this.bestLap = null;
+        // the field stays close to the player, so its fire has to hurt less
+        this.mercy = Math.max(0.35, Math.min(0.8, 0.35 + (skill - 0.72) * 1.3));
         this.tall = track.statics.filter((s) => s.tall > 2.5);
         this.statGrid = new SpatialGrid(24);
         // long things go in several cells' reach: remember the biggest radius
@@ -61,7 +68,7 @@ export class Race {
             nitro: Math.min(100, 20 + (kit.nitro ?? 0) * GEAR.nitro.kit), shield: 0,
             z: 0, vz: 0, air: false, slick: 0, burn: 0, gunWait: 0, gunSide: 1, gearWait: 0, boosting: false,
             dist: spot.dist, lap: -1, lapStart: 0, lapTimes: [], finished: null, dead: null, off: 0, place: 0,
-            kills: 0, lastHit: null, lastHitT: -99, sunk: 0, input: {}, surf: 1,
+            kills: 0, lastHit: null, lastHitT: -99, sunk: 0, input: {}, surf: 1, stuck: 0, lost: 0, rescued: -99, blastT: -99,
         };
         car.racer = rc;
         rc.ai = new RaceDriver(rc, this, skill * (0.96 + this.rand() * 0.08));
@@ -168,24 +175,55 @@ export class Race {
         const p = rc.car.body.pos;
         this.emit('splash', { x: p.x, y: p.y, rc });
         this.hurt(rc, 22, rc.lastHitT > this.t - 3 ? rc.lastHit : null, 'víz', true);
-        if (!rc.dead) this.respawn(rc, 34);
+        if (rc.dead) return;
+        if (rc.isPlayer) this.rescue(rc); else this.respawn(rc, 34);
     }
 
     // Back on the road, `back` metres behind where we got to.
-    respawn(rc, back = 6) {
+    respawn(rc, back = 6, speed = 6) {
         const T = this.track, b = rc.car.body;
-        let q = T.main.at(rc.dist - back);
-        for (let i = 0; i < 6; i++) { // not on top of someone or something
-            if (!this.racers.some((o) => o !== rc && Math.hypot(o.car.body.pos.x - q.x, o.car.body.pos.y - q.y) < 6) && T.surface(q.x, q.y) !== WATER && T.ground(q.x, q.y) === 0) break;
-            back += 7;
-            q = T.main.at(rc.dist - back);
-        }
-        b.pos = v2(q.x, q.y); b.vel = mul(v2(q.tx, q.ty), 6); b.angle = Math.atan2(q.ty, q.tx); b.angVel = 0;
-        rc.z = rc.vz = 0; rc.air = false; rc.slick = 0; rc.off = 0; rc.burn = 0;
+        // not on top of someone or something: try beside it, then further back
+        const free = (q) => !this.racers.some((o) => o !== rc && Math.hypot(o.car.body.pos.x - q.x, o.car.body.pos.y - q.y) < 5.5) && !this.blocked(q) && T.surface(q.x, q.y) !== WATER && T.ground(q.x, q.y) === 0;
+        let q = null;
+        for (let i = 0; i < 8 && !q; i++, back += q ? 0 : 6) q = [0, 4, -4].map((lat) => T.main.at(rc.dist - back, lat)).find(free);
+        q ??= T.main.at(rc.dist - back);
+        b.pos = v2(q.x, q.y); b.vel = mul(v2(q.tx, q.ty), speed); b.angle = Math.atan2(q.ty, q.tx); b.angVel = 0;
+        rc.z = rc.vz = 0; rc.air = false; rc.slick = 0; rc.off = 0; rc.burn = 0; rc.stuck = rc.lost = 0; rc.wrong = false;
         rc.dist -= back;
         rc.shield = Math.max(rc.shield, 1.5);
         rc.ai.reset();
         this.emit('respawn', { rc });
+    }
+
+    // Loose things or a mine where we'd like to put a car?
+    blocked(q) {
+        return this.clutter.some((c) => c.kind !== 'cone' && Math.hypot(c.body.pos.x - q.x, c.body.pos.y - q.y) < 4.5) || this.mines.some((m) => Math.hypot(m.x - q.x, m.y - q.y) < 6);
+    }
+    // The player's way back: a little ahead and already rolling, so that a
+    // crash doesn't decide the race. Not over and over, or it would be a shortcut.
+    rescue(rc) {
+        const fresh = this.t - rc.rescued > RESCUE_WAIT;
+        rc.rescued = this.t;
+        this.respawn(rc, fresh ? -RESCUE_AHEAD : 0, fresh ? RESCUE_SPEED : RESCUE_SPEED / 2);
+        rc.shield = Math.max(rc.shield, 2.5);
+    }
+    // Every few steps: does the player need it?
+    watch(rc, h, dt) {
+        const b = rc.car.body, v = len(b.vel);
+        rc.stuck = this.t > 1 && v < 2.5 && rc.input.throttle ? rc.stuck + dt : Math.max(0, rc.stuck - dt * 2);
+        const away = !h || h.d > h.path.width / 2 + 5, back = h && dot(fromAngle(b.angle), v2(h.q.tx, h.q.ty)) < -0.3 && rc.input.throttle > 0;
+        rc.lost = !rc.air && (away || rc.wrong || (back && v < 6)) ? rc.lost + dt : 0;
+        if (rc.stuck > STUCK_TIME || rc.lost > LOST_TIME) this.rescue(rc);
+    }
+    // Glance off a wall instead of stopping dead: keep the speed along it and
+    // bring the nose round to the road.
+    glance(rc, was, d, dv) {
+        const b = rc.car.body, n = mul(d, 1 / dv), into = dot(was, n), along = sub(was, mul(n, into)), l = len(along);
+        if (l < 4) return;
+        const t = mul(along, 1 / l), now = dot(b.vel, t);
+        if (now < l * 0.93) b.vel = add(b.vel, mul(t, l * 0.93 - now));
+        const turn = wrapPi(Math.atan2(t.y, t.x) - b.angle);
+        if (Math.abs(turn) < 1.3) b.angVel = b.angVel * 0.3 + turn * 3.5;
     }
 
     // ---------- collisions and damage ----------
@@ -209,7 +247,9 @@ export class Race {
             }
             // hit on the nose (pushed backwards): the ram takes it, and gives it
             const nose = dot(d, fromAngle(b.angle)) < -0.6 * dv;
+            if (rc.isPlayer && !other) this.glance(rc, before.get(rc.car), d, dv);
             let dmg = (dv - 2.5) * 1.7 * (nose ? 1 - rc.ram * 0.8 : 1);
+            if (rc.isPlayer && !other) dmg *= WALL_DAMAGE;
             if (other && !other.dead) {
                 const toUs = sub(at, other.car.body.pos), theirNose = dot(toUs, fromAngle(other.car.body.angle)) > 0.75 * len(toUs);
                 if (theirNose) dmg *= 1 + other.ram * 1.6;
@@ -257,6 +297,8 @@ export class Race {
         if (rc.dead || rc.finished || dmg <= 0) return;
         if (by && by !== rc) { rc.lastHit = by; rc.lastHitT = this.t; }
         if (rc.shield > 0) return;
+        if (how === 'robbanás') rc.blastT = this.t;
+        if (rc.isPlayer && by && by !== rc) dmg *= this.mercy;
         rc.hp -= dmg;
         if (!quiet) this.emit('hurt', { rc, dmg, how });
         if (rc.hp > 0) return;
@@ -456,7 +498,7 @@ export class Race {
         else rc.off += dt;
         // heading against the race direction?
         rc.wrong = onTrack && len(rc.car.body.vel) > 5 && dot(rc.car.body.vel, v2(h.q.tx, h.q.ty)) < -4;
-        if (rc.off > (rc.isPlayer ? 9 : 4)) this.respawn(rc);
+        if (rc.isPlayer && !rc.finished) this.watch(rc, h, dt); else if (rc.off > 4) this.respawn(rc);
         const lap = Math.floor(rc.dist / this.track.length);
         if (rc.finished || lap <= rc.lap) return;
         if (lap > 0) {

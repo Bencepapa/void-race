@@ -6,10 +6,18 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const LINES = [-0.7, -0.35, 0, 0.35, 0.7]; // where across the road to drive (share of the half width)
 
+// Pace (1 = flat out) of a car that is `gap` metres behind the player
+// (negative = ahead). Harder opponents wait less.
+export function rubberBand(gap, skill) {
+    if (gap > 0) return 1 + 0.14 * clamp((gap - 15) / 130, 0, 1);
+    const slowest = clamp(0.62 + (skill - 0.72) * 0.75, 0.6, 0.88);
+    return 1 - (1 - slowest) * clamp((-gap - 20) / 130, 0, 1);
+}
+
 export class RaceDriver {
     constructor(rc, race, skill) {
         Object.assign(this, { rc, race, skill });
-        this.boost = 1;
+        this.boost = 1; this.pace = 1;
         this.mood = race.rand();              // likes shortcuts / fights
         this.line = 0;
         this.think = race.rand() * 0.2;
@@ -77,12 +85,13 @@ export class RaceDriver {
 
         // fastest speed that still makes every bend ahead
         let want = 99;
-        const aLat = 19 * this.skill;
+        const aLat = 19 * this.skill * this.pace;
         for (let x = 2; x < 90; x += 4) {
             const k = Math.abs(this.ahead(x).k);
             if (k < 0.004) continue;
             want = Math.min(want, Math.sqrt(aLat / k + 2 * 11 * Math.max(0, x - 6)));
         }
+        if (this.pace < 1) want = Math.min(want, rc.def.top * this.pace);
         if (Math.abs(alpha) > 0.7) want = Math.min(want, 13);
         let throttle = v < want - 0.5 ? 1 : v > want + 2.5 ? -1 : 0.25;
         if (rc.finished) { want = Math.min(want, 16); throttle = v < want ? 0.6 : -0.3; }
@@ -98,7 +107,7 @@ export class RaceDriver {
             if (++this.tries > 3) { race.respawn(rc); return { throttle: 1, steer: 0 }; }
             this.reverse = 1 + race.rand() * 0.6;
         }
-        const nitro = this.nitro && want > v + 6 && Math.abs(alpha) < 0.15;
+        const nitro = this.nitro && this.pace > 0.97 && want > v + 6 && Math.abs(alpha) < 0.15;
         return { throttle, steer, handbrake: false, nitro, gun: this.gun, ...this.useGear(dt) };
     }
 
@@ -138,10 +147,11 @@ export class RaceDriver {
             this.gun = off < 0.05 + 1.6 / Math.max(6, len(d));
         }
         this.nitro = rc.nitro > 35 ? race.rand() < 0.5 : this.nitro && rc.nitro > 5;
-        // keep the field together: a little slower when well ahead of the player, faster when behind
-        const me = race.player;
-        const gap = me && !me.dead ? me.dist - rc.dist : 0;
-        this.boost = (0.9 + this.skill * 0.1) * clamp(1 + gap / 1400, 0.93, 1.07);
+        // keep the field together, as arcade racers do: those ahead of the player
+        // ease off the further away they get, those behind push harder
+        const me = race.player, gap = me && !me.dead && !me.finished ? me.dist - rc.dist : 0;
+        this.pace = rubberBand(gap, this.skill);
+        this.boost = (0.9 + this.skill * 0.1) * Math.max(1, this.pace);
     }
 
     useGear(dt) {
@@ -149,13 +159,15 @@ export class RaceDriver {
         if (this.gearT > 0) return {};
         this.gearT = 0.6;
         const { rc, race } = this, b = rc.car.body, f = fromAngle(b.angle);
+        // the field bunches up round the player: don't let everyone fire at once
+        const spare = (o) => o.isPlayer && race.t - o.blastT < 18 - this.skill * 10;
         if (rc.rocket > 0) {
             const t = race.lock(rc, 80);
-            if (t && len(sub(t.car.body.pos, b.pos)) > 14 && race.rand() < 0.3 * this.skill) { this.gearT = 5 / this.skill + race.rand() * 5; return { rocket: true }; }
+            if (t && !spare(t) && len(sub(t.car.body.pos, b.pos)) > 14 && race.rand() < 0.3 * this.skill) { this.gearT = 5 / this.skill + race.rand() * 5; return { rocket: true }; }
         }
         if (rc.mine > 0 || rc.oil > 0) {
             const tail = race.racers.some((o) => {
-                if (o === rc || o.dead) return false;
+                if (o === rc || o.dead || spare(o)) return false;
                 const d = sub(o.car.body.pos, b.pos), l = len(d);
                 return l > 6 && l < 28 && dot(d, f) < -0.8 * l;
             });
