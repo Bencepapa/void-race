@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="hu">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#15100d" />
+    <title>Halálfutam</title>
+    <link rel="icon" href="data:," />
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #15100d; --panel: #211914; --line: #46362a; --text: #f1e8d8; --dim: #b7a78f;
+            --red: #e0402f; --yellow: #ffb52e;
+            --head: "Bahnschrift Condensed", "Bahnschrift", "Arial Narrow", "Roboto Condensed", Impact, sans-serif;
+        }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+        #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+        body[data-state="menu"] #view { visibility: hidden; }
+        button { font: inherit; color: inherit; cursor: pointer; }
+        :focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+        h1, h2 { font-family: var(--head); margin: 0; line-height: 1; letter-spacing: .01em; }
+        .sub { color: var(--dim); font-size: 13px; }
+        #loading { position: fixed; inset: 0; display: grid; place-content: center; background: var(--bg); z-index: 9; }
+
+        /* ---------- garage ---------- */
+        #menu { position: fixed; inset: 0; overflow: auto; overscroll-behavior: contain; padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 110px max(20px, env(safe-area-inset-left)); }
+        .wrap { max-width: 1120px; margin: 0 auto; }
+        header { display: flex; align-items: end; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 6px solid; border-image: repeating-linear-gradient(-45deg, var(--yellow) 0 14px, #15100d 14px 28px) 6; padding-bottom: 14px; margin-bottom: 22px; }
+        h1 { padding-top: .12em; font-size: clamp(44px, 8vw, 84px); text-transform: uppercase; }
+        #credits { font: 700 28px/1 var(--head); color: var(--yellow); }
+        .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 26px 32px; }
+        section h2 { font-size: 24px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: baseline; }
+        section + section { margin-top: 26px; }
+        .cards { display: grid; gap: 10px; }
+        #tracks { grid-template-columns: 1fr 1fr; } #cars { grid-template-columns: repeat(6, 1fr); }
+        .card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--panel); border: 2px solid var(--line); border-radius: 4px; cursor: pointer; }
+        .card:hover { border-color: #7a6048; }
+        .card:has(:checked) { border-color: var(--yellow); background: #30241a; }
+        .card:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+        .card input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+        #tracks canvas { width: 100%; height: auto; }
+        #cars .card { align-items: center; justify-content: space-between; text-align: center; font-size: 13px; line-height: 1.2; }
+        .pic { height: auto; max-width: 100%; filter: drop-shadow(3px 5px 3px #0009); }
+        .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+        .pills .card { padding: 6px 14px; }
+        .row { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center; margin-top: 10px; }
+        .stat { display: grid; grid-template-columns: 96px 1fr 74px; gap: 10px; align-items: center; margin: 6px 0; }
+        .stat b { text-align: right; font-variant-numeric: tabular-nums; }
+        .bar { height: 9px; background: #0c0907; border-radius: 2px; overflow: hidden; }
+        .bar i { display: block; height: 100%; background: var(--yellow); }
+        .up, .kit-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+        .up div, .kit-row span { flex: 1; min-width: 0; } .up strong, .up .sub { display: block; }
+        .buy, .step, .plain { background: #38291d; border: 1px solid #6a503a; border-radius: 4px; padding: 7px 12px; }
+        .buy { min-width: 92px; } .step { width: 38px; height: 36px; padding: 0; font-size: 19px; }
+        .buy:hover:enabled, .step:hover:enabled, .plain:hover { background: #4b3726; }
+        button:disabled { opacity: .45; cursor: default; }
+        output { width: 20px; text-align: center; font-weight: 700; }
+        details { margin-top: 26px; } summary { cursor: pointer; font: 700 20px var(--head); }
+        dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 10px 0 0; } dd { margin: 0; color: var(--dim); }
+        kbd { font: 700 12px/1 "Segoe UI", system-ui, sans-serif; padding: 3px 6px; border: 1px solid #6a503a; border-radius: 3px; background: #1a130e; }
+        .go { position: fixed; inset: auto 0 0; padding: 14px 20px max(14px, env(safe-area-inset-bottom)); background: #15100df2; border-top: 1px solid var(--line); }
+        .go .wrap { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+        .main { background: var(--red); color: #fff; border: 0; border-radius: 4px; padding: 10px 40px 12px; font: 700 28px/1 var(--head); }
+        .main:hover { background: #f0523f; }
+
+        /* ---------- HUD ---------- */
+        #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000, 0 0 8px #000a; font-variant-numeric: tabular-nums; }
+        .tl, .tr, .bl, .br { position: absolute; }
+        .tl { left: max(18px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); }
+        .tr { right: max(18px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top)); text-align: right; }
+        .bl { left: max(12px, env(safe-area-inset-left)); bottom: 12px; width: 246px; padding: 2px 10px 8px; background: #15100d99; border-radius: 4px; }
+        .br { right: max(18px, env(safe-area-inset-right)); bottom: 14px; text-align: right; }
+        #place { font: 700 76px/.85 var(--head); } #place-of { font: 700 26px var(--head); color: var(--dim); }
+        .times { margin-top: 10px; display: grid; grid-template-columns: auto auto; gap: 0 12px; justify-content: start; } .times span { color: #d9ccb6; }
+        #map { width: 170px; height: 115px; display: block; margin-left: auto; background: #15100d99; border-radius: 4px; }
+        #hud button { pointer-events: auto; }
+        #pause { margin-top: 6px; background: #15100dcc; border: 1px solid #6a503a; border-radius: 4px; padding: 6px 12px; text-shadow: none; }
+        #feed { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; } #feed .mine { color: var(--yellow); font-weight: 700; }
+        .gauge { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; }
+        .bl .bar { height: 13px; background: #0c0907cc; } #hp { background: #7fc24a; } #hp.low { background: var(--red); } #nitro { background: #35c8ff; }
+        #speed { font: 700 64px/.9 var(--head); }
+        #gear { display: flex; gap: 8px; justify-content: end; margin-bottom: 8px; }
+        .gear { background: #15100dcc; border: 1px solid #6a503a; border-radius: 4px; padding: 6px 8px; display: grid; grid-template-columns: auto auto; gap: 2px 6px; align-items: center; } .gear kbd { grid-column: 1 / -1; text-align: center; } .gear b { font-size: 18px; } .gear.none { opacity: .4; }
+        #centre { position: absolute; left: 0; right: 0; top: 21%; text-align: center; }
+        #big { font: 700 clamp(52px, 11vw, 120px)/1 var(--head); min-height: 1em; }
+        #message { font: 700 24px/1.3 var(--head); min-height: 1.3em; } #warn { font: 700 26px/1.3 var(--head); color: #ff6a50; }
+
+        /* ---------- touch buttons ---------- */
+        #touch { display: none; } .touch #touch { display: block; }
+        #touch button { position: absolute; width: 62px; height: 62px; border-radius: 50%; background: #15100d99; border: 2px solid #f1e8d866; font: 700 13px/1 var(--head); touch-action: none; user-select: none; -webkit-user-select: none; padding: 0; }
+        #touch button.on { background: var(--red); }
+        .touch .gear kbd { display: none; }
+        .touch .bl { bottom: 112px; width: 150px; } .touch .br { bottom: 176px; } .touch #speed { font-size: 40px; }
+        .touch #map { width: 118px; height: 80px; } .touch #place { font-size: 52px; }
+
+        @media (max-width: 560px) {
+            #touch [data-act="rocket"] { right: 18px !important; bottom: 172px !important; } #touch [data-act="mine"] { right: 92px !important; bottom: 172px !important; } #touch [data-act="oil"] { right: 166px !important; bottom: 172px !important; left: auto !important; }
+            .touch #feed { display: none; } .touch .br { bottom: 246px; } .touch .bl { bottom: 246px; }
+        }
+
+        /* ---------- pause, results ---------- */
+        .box { width: min(600px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; color: inherit; background: var(--panel); border: 1px solid var(--line); border-top: 6px solid var(--yellow); border-radius: 4px; padding: 26px; }
+        dialog:modal { overscroll-behavior: contain; }
+        dialog::backdrop { background: #0c0806b8; overflow: hidden; overscroll-behavior: contain; }
+        .box h2 { font-size: 56px; } .box h2.bad { color: var(--red); } .box h2.good { color: var(--yellow); }
+        .btns { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 20px; } .plain { padding: 11px 18px; }
+        table { width: 100%; border-collapse: collapse; margin: 16px 0; font-variant-numeric: tabular-nums; } th { text-align: left; font-weight: 400; color: var(--dim); font-size: 13px; } td, th { padding: 5px 6px 5px 0; border-bottom: 1px solid var(--line); } .me td { color: var(--yellow); font-weight: 700; }
+        #res-money div { display: flex; justify-content: space-between; }
+
+        @media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } #cars { grid-template-columns: repeat(3, 1fr); } }
+        @media (max-width: 480px) { .main { padding-inline: 26px; } .go .sub { display: none; } .go .wrap { justify-content: center; } .box { padding: 18px; } .box h2 { font-size: 42px; } td, th { font-size: 13px; } }
+        @media (max-height: 480px) { #centre { top: 8%; } .touch #feed { display: none; } .touch .times { font-size: 12px; margin-top: 4px; } .touch .br { bottom: 14px; right: 250px; } }
+    </style>
+</head>
+<body data-state="menu">
+    <canvas id="view" aria-label="Versenypálya"></canvas>
+
+    <main id="menu" hidden>
+        <div class="wrap">
+            <header><h1>Halálfutam</h1><div id="credits"></div></header>
+            <div class="cols">
+                <div>
+                    <section><h2>Pálya</h2><div id="tracks" class="cards" role="radiogroup" aria-label="Pálya"></div>
+                        <div class="row"><span>Napszak</span><div id="light" class="pills" role="radiogroup" aria-label="Napszak"></div></div>
+                        <div class="row"><span>Körök</span><div id="laps" class="pills" role="radiogroup" aria-label="Körök száma"></div></div>
+                        <div class="row"><span>Ellenfelek</span><div id="skill" class="pills" role="radiogroup" aria-label="Ellenfelek ereje"></div></div>
+                    </section>
+                    <section><h2>Kocsi</h2><div id="cars" class="cards" role="radiogroup" aria-label="Kocsi"></div></section>
+                    <details><summary>Irányítás</summary>
+                        <dl>
+                            <dt><kbd>↑ ↓ ← →</kbd> <kbd>WASD</kbd></dt><dd>vezetés</dd>
+                            <dt><kbd>Space</kbd></dt><dd>géppuska</dd>
+                            <dt><kbd>E</kbd></dt><dd>követő rakéta a bekeretezett ellenfélre</dd>
+                            <dt><kbd>F</kbd> <kbd>Q</kbd></dt><dd>akna, illetve olajfolt magad mögé</dd>
+                            <dt><kbd>Shift</kbd></dt><dd>nitró</dd>
+                            <dt><kbd>C</kbd></dt><dd>kézifék</dd>
+                            <dt><kbd>R</kbd></dt><dd>vissza a pályára</dd>
+                            <dt><kbd>P</kbd> <kbd>M</kbd></dt><dd>szünet, hang</dd>
+                        </dl>
+                    </details>
+                </div>
+                <div>
+                    <section><h2 id="car-name"></h2><div class="sub" id="car-about"></div><div id="stats"></div><div id="upgrades"></div></section>
+                    <section><h2>Induló felszerelés <span class="sub" id="slots"></span></h2><div id="kit"></div></section>
+                </div>
+            </div>
+        </div>
+        <div class="go"><div class="wrap"><div><div>Nyersz, ha elsőként érsz célba, vagy ha egyedül maradsz talpon.</div><div class="sub" id="best"></div></div><button id="start" class="main" type="button">Rajt</button></div></div>
+    </main>
+
+    <div id="hud" hidden>
+        <div class="tl"><span id="place"></span> <span id="place-of"></span>
+            <div class="times"><span>Kör</span><b id="lap"></b><span>Idő</span><b id="time"></b><span>Ez a kör</span><b id="lap-time"></b><span>Legjobb</span><b id="best-lap"></b></div>
+        </div>
+        <div class="tr"><canvas id="map" aria-hidden="true"></canvas><b id="left"></b><br /><button id="pause" type="button">Szünet</button><ul id="feed"></ul></div>
+        <div id="centre"><div id="big"></div><div id="message" role="status"></div><div id="warn"></div></div>
+        <div class="bl">
+            <div class="gauge"><span>Életerő</span><b id="hp-num"></b></div><div class="bar"><i id="hp"></i></div>
+            <div class="gauge"><span>Nitró</span></div><div class="bar"><i id="nitro"></i></div>
+            <div class="gauge"><span>Lőszer</span><b id="ammo"></b></div>
+        </div>
+        <div class="br"><div id="gear"></div><span id="speed"></span> km/h</div>
+        <div id="touch">
+            <button type="button" data-act="left" aria-label="Balra" style="left:18px;bottom:24px">◀</button>
+            <button type="button" data-act="right" aria-label="Jobbra" style="left:96px;bottom:24px">▶</button>
+            <button type="button" data-act="up" style="right:18px;bottom:24px">GÁZ</button>
+            <button type="button" data-act="down" style="right:92px;bottom:24px">FÉK</button>
+            <button type="button" data-act="gun" style="right:18px;bottom:98px">TŰZ</button>
+            <button type="button" data-act="nitro" style="right:92px;bottom:98px">NITRÓ</button>
+            <button type="button" data-act="rocket" style="right:166px;bottom:24px">RAKÉTA</button>
+            <button type="button" data-act="mine" style="right:166px;bottom:98px">AKNA</button>
+            <button type="button" data-act="oil" style="left:174px;bottom:24px">OLAJ</button>
+        </div>
+    </div>
+
+    <dialog id="paused" class="box" aria-labelledby="pause-title"><h2 id="pause-title">Szünet</h2><div class="btns"><button id="resume" autofocus class="main" type="button">Folytatás</button><button id="restart" class="plain" type="button">Újrakezdés</button><button id="quit" class="plain" type="button">Garázs</button><button class="plain mute" type="button"></button></div></dialog>
+    <dialog id="results" class="box" aria-labelledby="res-title"><h2 id="res-title"></h2><div class="sub" id="res-sub"></div>
+        <table><thead><tr><th></th><th>Kocsi</th><th>Idő</th><th>Legjobb kör</th><th>Kilövés</th></tr></thead><tbody id="res-table"></tbody></table>
+        <div id="res-money"></div><p id="res-sum"></p>
+        <div class="btns"><button id="again" autofocus class="main" type="button">Új futam</button><button id="garage" class="plain" type="button">Garázs</button></div></dialog>
+
+    <div id="loading">Betöltés…</div>
+    <script type="module" src="src/race/main.js"></script>
+</body>
+</html>
