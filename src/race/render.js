@@ -6,19 +6,17 @@
 import { v2, fromAngle } from '../vec.js';
 import { drawSprite } from '../sprites.js';
 import { GEAR } from './cars.js';
+import { THEMES } from './themes.js';
 
 const LEAN = 0.012;           // how much height (m) pushes things outwards from the camera
 const LIGHT_SCALE = 1 / 4;    // light map resolution
+const THIN = new Set(['rail', 'tree', 'derrick', 'flare', 'pump']); // light goes through or round these
 const MAX_PARTICLES = 700, MAX_SKIDS = 2600;
 
 export const SKIES = {
     night: { name: 'Éjszaka', ambient: '#323963', sun: { x: 0.55, y: -0.5, a: 0.28 }, lamps: 1, head: 1 },
     sunset: { name: 'Alkony', ambient: '#b98573', sun: { x: -1.5, y: -0.55, a: 0.42 }, lamps: 0.5, head: 0.5 },
     day: { name: 'Nappal', ambient: '#f3eee2', sun: { x: 0.6, y: -0.75, a: 0.38 }, lamps: 0, head: 0 },
-};
-const THEMES = {
-    docks: { ground: '#5a5c58', specks: ['#66685f', '#4f524f', '#6f6b5e', '#474b4a'], bank: '#8b8b86', water: '#1d4a5c', wave: '#5f97a6' },
-    canyon: { ground: '#b67a4c', specks: ['#c48a5a', '#a86b40', '#cf9a68', '#96603a'], bank: '#7f4c2e', water: '#2f7f86', wave: '#9fd6cf' },
 };
 
 const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -34,7 +32,7 @@ export async function loadCarSprites(cars) {
     const img = new Image();
     img.src = 'concept/' + doc.atlas;
     await img.decode();
-    const out = {};
+    const out = { wrecks: cutWrecks(img, doc) };
     for (const c of cars) {
         const s = doc.sprites.find((x) => x.id === c.sprite), cut = canvasOf(s.w, s.h), g = cut.getContext('2d', { willReadFrequently: true });
         g.drawImage(img, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
@@ -50,6 +48,17 @@ export async function loadCarSprites(cars) {
         out[c.id] = { live: { image: cut, box, front }, burnt: { image: burnt, box, front } };
     }
     return out;
+}
+// Rusty bodies for the scrap heaps, from the same atlas.
+function cutWrecks(img, doc) {
+    return ['s3', 's4', 's5', 's16', 's18', 's25', 's29', 's30', 's37', 's39', 's42', 's46', 's50', 's57', 's61'].map((id) => {
+        const s = doc.sprites.find((x) => x.id === id), c = canvasOf(s.w, s.h), g = c.getContext('2d');
+        g.drawImage(img, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
+        g.globalCompositeOperation = 'source-atop';
+        g.fillStyle = 'rgba(82,48,26,0.42)'; g.fillRect(0, 0, s.w, s.h);
+        g.fillStyle = 'rgba(14,10,8,0.85)'; g.fillRect(s.w * 0.2, s.h * 0.26, s.w * 0.6, s.h * 0.13); g.fillRect(s.w * 0.22, s.h * 0.74, s.w * 0.56, s.h * 0.1); // no windows left
+        return c;
+    });
 }
 export async function loadAsphalt() {
     const img = new Image();
@@ -103,7 +112,7 @@ function lightSprite(kind, color) {
 }
 
 // Crown radius and height of a tree (the atlas has some very small dead ones).
-const treeSize = (e) => { const r = Math.max(1.6, e.plant.radius); return { r, h: Math.min(4, r * 1.1), leafy: !e.bare }; };
+const treeSize = (e) => { const r = Math.max(1.6, e.plant.radius); return { r, h: e.plant.flat ? 0.3 : Math.min(4, r * 1.1), leafy: !e.bare }; };
 
 export class RaceView {
     constructor(canvas, race, skyId, art) {
@@ -118,6 +127,7 @@ export class RaceView {
         const p = (race.player ?? race.racers[0]).car.body.pos;
         this.cam = { x: p.x, y: p.y, z: 18, shake: 0 };
         this.t = 0;
+        this.trails = new Map(); this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
         this.particles = []; this.skids = []; this.skidAt = 0; this.lastSkid = new Map();
         this.scorch = []; this.flashes = []; this.tracers = [];
         this.buildPaths();
@@ -126,24 +136,33 @@ export class RaceView {
     // Static shapes, once.
     buildPaths() {
         const T = this.track, M = T.main;
-        const poly = (path, get, n, close) => { for (let i = 0; i < n; i++) { const q = get(i); i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y); } if (close) path.closePath(); };
-        const N = M.pts.length, off = (lat) => (i) => M.at(M.pts[i].s, lat);
-        this.road = new Path2D();
-        poly(this.road, off(M.width / 2), N, true);
-        poly(this.road, off(-M.width / 2), N, true);
-        this.edges = new Path2D();
-        for (const l of [1, -1]) poly(this.edges, off(l * (M.width / 2 - 0.5)), N, true);
-        // kerbs through the bends
-        this.kerbs = new Path2D();
-        for (const l of [1, -1]) {
-            let on = false;
-            for (let i = 0; i < N; i++) {
-                const q = off(l * (M.width / 2 - 0.1))(i), bend = Math.abs(M.pts[i].k) > 1 / 70;
-                if (bend) on ? this.kerbs.lineTo(q.x, q.y) : this.kerbs.moveTo(q.x, q.y);
-                on = bend;
+        // the main road in stretches, so that only those in sight are drawn
+        this.stretches = [];
+        const LONG = 20, count = Math.floor(M.pts.length / LONG);
+        for (let c = 0; c < count; c++) {
+            const i0 = c * LONG, i1 = c === count - 1 ? M.pts.length : i0 + LONG, mid = M.at(M.pts[(i0 + i1) >> 1].s);
+            const st = { x: mid.x, y: mid.y, r: (i1 - i0) * M.step * 0.5 + M.width, top: new Path2D(), sides: new Path2D(), mid: new Path2D(), posts: [], edges: new Path2D(), kerbs: new Path2D() };
+            const line = (p, lat, from, to, dir = 1, start = true) => { for (let i = from; dir > 0 ? i <= to : i >= to; i += dir) { const q = M.at(i * M.step, lat); start ? p.moveTo(q.x, q.y) : p.lineTo(q.x, q.y); start = false; } };
+            line(st.top, M.width / 2, i0, i1 + 0.1);
+            line(st.top, -M.width / 2, i1, i0, -1, false);
+            st.top.closePath();
+            line(st.mid, 0, i0, i1);
+            for (const l of [1, -1]) {
+                for (let i = i0; i < i1; i += 5) st.posts.push(M.at(i * M.step, l * (M.width / 2 + 0.9)));
+                line(st.sides, (l * M.width) / 2, i0, i1);
+                line(st.edges, l * (M.width / 2 - 0.5), i0, i1);
+                let on = false; // kerbs through the bends
+                for (let i = i0; i <= i1; i++) {
+                    const q = M.at(i * M.step, l * (M.width / 2 - 0.1)), bend = Math.abs(M.pts[i % M.pts.length].k) > 1 / 70;
+                    if (bend) on ? st.kerbs.lineTo(q.x, q.y) : st.kerbs.moveTo(q.x, q.y);
+                    on = bend;
+                }
             }
+            this.stretches.push(st);
         }
-        this.side = T.branches.map((b) => { const p = new Path2D(); poly(p, (i) => b.pts[i], b.pts.length); return { p, b }; });
+        const box = (pts, m) => { const X = pts.map((p) => p.x), Y = pts.map((p) => p.y); return { x0: Math.min(...X) - m, x1: Math.max(...X) + m, y0: Math.min(...Y) - m, y1: Math.max(...Y) + m }; };
+        const poly = (path, get, n, close) => { for (let i = 0; i < n; i++) { const q = get(i); i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y); } if (close) path.closePath(); };
+        this.side = T.branches.map((b) => { const p = new Path2D(); poly(p, (i) => b.pts[i], b.pts.length); return { p, b, box: box(b.pts, b.width) }; });
         this.waters = T.water.map((w) => { const p = new Path2D(); const q = w.pts.map(([x, y]) => v2(x, y));
             poly(p, (i) => q[i], q.length);
             const waves = [-0.4, -0.26, -0.12, 0.03, 0.17, 0.3, 0.42].map((k) => {
@@ -151,7 +170,7 @@ export class RaceView {
                 poly(o, (i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, d = w.width * k + Math.sin(i * 1.7 + k * 20) * 0.35; return v2(q[i].x - ((b.y - a.y) / l) * d, q[i].y + ((b.x - a.x) / l) * d); }, q.length);
                 return o;
             });
-            return { p, w: w.width, waves };
+            return { p, w: w.width, waves, box: box(q, w.width) };
         });
     }
 
@@ -214,6 +233,11 @@ export class RaceView {
                 if (age < 14 && chance(30)) this.puff('fire', b.pos.x + (R() - 0.5) * 2, b.pos.y + (R() - 0.5) * 1.5, { size: 0.9, v: 1.5, life: 0.35 });
                 continue;
             }
+            const tail = this.trails.get(rc) ?? this.trails.set(rc, []).get(rc), c = f.x, s = f.y;
+            const end = { x: b.pos.x - c * car.halfL, y: b.pos.y - s * car.halfL, c, s, t: this.t }, was = tail[tail.length - 1];
+            if (was && Math.hypot(was.x - end.x, was.y - end.y) > 8) tail.length = 0; // put back on the road
+            tail.push(end);
+            while (tail[0].t < this.t - (speed > 15 ? (rc.boosting ? 0.32 : 0.2) : 0.02)) tail.shift();
             const nose = { x: b.pos.x + f.x * car.halfL * 0.7, y: b.pos.y + f.y * car.halfL * 0.7 };
             if (hurt > 0.5 && chance(hurt * 26)) this.puff('smoke', nose.x, nose.y, { size: 0.7, v: 1, life: 0.9, grow: 1.6 });
             if ((hurt > 0.78 || rc.burn > 0) && chance(30)) this.puff('fire', nose.x, nose.y, { size: 0.6, v: 2, life: 0.25 });
@@ -257,7 +281,10 @@ export class RaceView {
         this.update(dt);
         const { ctx, canvas, cam, race } = this, b = focus.car.body, speed = Math.hypot(b.vel.x, b.vel.y);
         const W = canvas.width, H = canvas.height, size = Math.max(0.55, Math.min(1.25, Math.min(innerWidth * 0.75, innerHeight) / 760));
-        const zoom = (17.5 / (1 + speed * 0.016) - focus.z * 0.35) * size;
+        // how fast it should feel: 0 at a crawl, 1 flat out, more on nitro
+        const rush = focus.dead ? 0 : Math.max(0, (speed - 22) / 22) * (focus.boosting ? 1.35 : 1);
+        this.dt = dt;
+        const zoom = (17.5 / (1 + speed * 0.0125) - focus.z * 0.35) * size * (focus.boosting ? 0.93 : 1);
         cam.z += (zoom - cam.z) * Math.min(1, dt * 2.5);
         // look ahead, but on a small screen keep the car well inside it; held
         // upright with touch controls, the picture is centred above the thumbs
@@ -265,7 +292,7 @@ export class RaceView {
         const far = Math.min(1, ((innerHeight - thumbs) * 0.22) / cam.z / Math.max(1, Math.abs(b.vel.y) * 0.42), (innerWidth * 0.26) / cam.z / Math.max(1, Math.abs(b.vel.x) * 0.42)) * 0.42;
         cam.x += (b.pos.x + b.vel.x * far - cam.x) * Math.min(1, dt * 5);
         cam.y += (b.pos.y + b.vel.y * far - thumbs / 2 / cam.z - cam.y) * Math.min(1, dt * 5);
-        const s = (this.s = cam.z * this.dpr), shake = cam.shake ** 2 * 0.9;
+        const s = (this.s = cam.z * this.dpr), shake = cam.shake ** 2 * 0.9 + (this.calm || focus.air ? 0 : Math.max(0, rush - 0.5) * 0.09);
         const ox = cam.x + (Math.random() - 0.5) * shake, oy = cam.y + (Math.random() - 0.5) * shake;
         this.tf = [s, 0, 0, -s, W / 2 - ox * s, H / 2 + oy * s];
         const vx = W / s / 2 + 3, vy = H / s / 2 + 3;
@@ -283,48 +310,57 @@ export class RaceView {
         for (const rc of racers) if (rc.z <= 0.3) this.drawCar(rc);
         this.drawParticles(false);
         for (const rc of racers) if (rc.z > 0.3) this.drawCar(rc);
+        this.drawPosts();
         this.drawTall(statics);
+        this.drawGates();
         this.lighting(statics, clutter, racers);
         ctx.setTransform(...this.tf);
         this.drawGlow(statics, racers);
+        this.drawSpeed(focus, rush);
         this.drawLabels(racers, focus);
     }
 
-    fillTiles(tile) {
-        const { ctx, view } = this, z = tile.size;
-        for (let x = Math.floor(view.x0 / z) * z; x < view.x1; x += z) for (let y = Math.floor(view.y0 / z) * z; y < view.y1; y += z)
-            ctx.drawImage(tile.image, 0.5, 0.5, tile.image.width - 1, tile.image.height - 1, x, y, z + 0.02, z + 0.02);
+    // A tile repeated over the world, as a fill style.
+    pattern(tile) {
+        if (!tile.pattern) { tile.pattern = this.ctx.createPattern(tile.image, 'repeat'); tile.pattern.setTransform(new DOMMatrix().scale(tile.size / tile.image.width)); }
+        return tile.pattern;
     }
+    inView(b) { const v = this.view; return b.x1 > v.x0 && b.x0 < v.x1 && b.y1 > v.y0 && b.y0 < v.y1; }
 
     drawGround() {
         const { ctx, track: T, theme } = this, stroke = (p, w, color) => { ctx.lineWidth = w; ctx.strokeStyle = color; ctx.stroke(p); };
-        this.fillTiles(this.groundTile);
+        ctx.fillStyle = this.pattern(this.groundTile);
+        ctx.fillRect(this.view.x0, this.view.y0, this.view.x1 - this.view.x0, this.view.y1 - this.view.y0);
         ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-        for (const { p, b } of this.side) {
+        for (const { p, b, box } of this.side) {
+            if (!this.inView(box)) continue;
             if (b.kind === 'dirt') {
                 stroke(p, b.width + 1.6, 'rgba(70,40,20,0.28)');
-                stroke(p, b.width, T.docks ? '#6d5a43' : '#9a5f38');
+                stroke(p, b.width, theme.dirt);
                 stroke(p, b.width * 0.62, 'rgba(60,34,16,0.22)');
-                stroke(p, b.width * 0.24, T.docks ? '#6d5a43' : '#9a5f38');
+                stroke(p, b.width * 0.24, theme.dirt);
             } else { stroke(p, b.width + 0.8, '#8d8c86'); stroke(p, b.width, '#4a4d52'); }
         }
         ctx.lineCap = 'butt';
-        for (const { p, w, waves } of this.waters) {
+        for (const { p, w, waves, box } of this.waters) {
+            if (!this.inView(box)) continue;
             stroke(p, w + 3, theme.bank); stroke(p, w + 1, 'rgba(0,0,0,0.35)'); stroke(p, w, theme.water);
             ctx.globalAlpha = 0.3;
             waves.forEach((k, i) => { ctx.setLineDash([2 + (i % 3) * 1.5, 7 + (i % 2) * 5]); ctx.lineDashOffset = -this.t * (1.6 + (i % 3) * 0.5) - i * 4; stroke(k, 0.16, theme.wave); });
             ctx.setLineDash([]);
             ctx.globalAlpha = 1;
         }
+        for (const d of T.ships) this.drawShip(d);
         // main road
-        stroke(this.road, 1.2, 'rgba(0,0,0,0.3)');
-        ctx.save();
-        ctx.clip(this.road, 'evenodd');
-        this.fillTiles(this.art.asphalt);
-        ctx.restore();
-        stroke(this.edges, 0.22, 'rgba(235,228,205,0.75)');
-        stroke(this.kerbs, 1, '#e8e2d6');
-        ctx.setLineDash([2, 2]); stroke(this.kerbs, 1, '#b5291c'); ctx.setLineDash([]);
+        const near = this.stretches.filter((r) => this.seen(r.x, r.y, r.r));
+        for (const r of near) stroke(r.sides, 1.2, 'rgba(0,0,0,0.3)');
+        ctx.fillStyle = this.pattern(this.art.asphalt);
+        for (const r of near) ctx.fill(r.top);
+        if (theme.film) { ctx.fillStyle = theme.film; for (const r of near) ctx.fill(r.top); }
+        ctx.setLineDash([3, 5]); for (const r of near) stroke(r.mid, 0.24, 'rgba(238,228,200,0.55)'); ctx.setLineDash([]);
+        for (const r of near) stroke(r.edges, 0.22, 'rgba(235,228,205,0.75)');
+        for (const r of near) stroke(r.kerbs, 1, '#e8e2d6');
+        ctx.setLineDash([2, 2]); for (const r of near) stroke(r.kerbs, 1, '#b5291c'); ctx.setLineDash([]);
         this.startLine();
         for (const { b } of this.side) this.chevrons(b);
         // marks on the road
@@ -339,6 +375,35 @@ export class RaceView {
         }
         for (const o of this.race.oils) if (this.seen(o.x, o.y, 5)) this.drawOil(o);
         for (const r of T.ramps) if (this.seen(r.x, r.y, 8)) this.drawRamp(r);
+    }
+    // A moored ship: hull, deck plates and a lane for those who dare.
+    drawShip(d) {
+        const { ctx } = this;
+        if (!this.seen(d.x, d.y, d.len / 2 + 6)) return;
+        const lane = this.side.find(({ b }) => b.kind === 'deck'), shape = (k) => { ctx.beginPath(); for (const p of d.outline) ctx.lineTo(d.x + (p.x - d.x) * k, d.y + (p.y - d.y) * k); ctx.closePath(); };
+        const plank = (w, color) => { ctx.lineWidth = w; ctx.strokeStyle = color; ctx.stroke(lane.p); };
+        ctx.lineJoin = 'round';
+        shape(1.02); ctx.fillStyle = '#0b1c28'; ctx.fill();
+        shape(1); ctx.fillStyle = '#7a2f26'; ctx.fill(); ctx.strokeStyle = '#c9c4b6'; ctx.lineWidth = 0.7; ctx.stroke();
+        ctx.save(); shape(0.965); ctx.fillStyle = '#6a3a30'; ctx.fill(); ctx.clip();
+        ctx.translate(d.x, d.y); ctx.rotate(d.a);
+        ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 0.12; ctx.beginPath();
+        for (let u = -d.len / 2; u < d.len / 2; u += 4) { ctx.moveTo(u, -d.w / 2); ctx.lineTo(u, d.w / 2); }
+        for (const v of [-10, -5, 0, 5, 10]) { ctx.moveTo(-d.len / 2, v); ctx.lineTo(d.len / 2, v); }
+        ctx.stroke();
+        // pipes along the deck, a helipad ring at the bow end
+        for (const v of [6.6, 7.3, -6.6, -7.3]) { ctx.strokeStyle = '#2b1a16'; ctx.lineWidth = 0.55; ctx.beginPath(); ctx.moveTo(-32, v); ctx.lineTo(28, v); ctx.stroke(); ctx.strokeStyle = '#b9b2a2'; ctx.lineWidth = 0.28; ctx.stroke(); }
+        ctx.restore();
+        // the lane: gangway over the water first, then plates and hazard stripes
+        ctx.save();
+        const hullPath = new Path2D(); for (const p of d.outline) hullPath.lineTo(p.x, p.y); hullPath.closePath();
+        const clip = new Path2D(); clip.arc(d.at(-d.len / 2, 0).x, d.at(-d.len / 2, 0).y, 14, 0, 7); clip.addPath(hullPath);
+        ctx.clip(clip);
+        ctx.lineCap = 'butt';
+        plank(lane.b.width, '#e0b02c'); plank(lane.b.width - 0.7, '#4c4f52');
+        ctx.setLineDash([0.25, 1.6]); plank(lane.b.width - 1, 'rgba(255,255,255,0.10)');
+        ctx.setLineDash([3, 5]); plank(0.24, 'rgba(255,190,60,0.8)'); ctx.setLineDash([]);
+        ctx.restore();
     }
     startLine() {
         const { ctx } = this, M = this.track.main, q = M.at(0), n = 16, c = M.width / n;
@@ -526,7 +591,7 @@ export class RaceView {
                 ctx.fillStyle = p.rot > 3 ? '#8a6238' : '#5e4126';
                 ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot + p.life * 9); ctx.fillRect(-p.size, -p.size * 0.35, p.size * 2, p.size * 0.7); ctx.restore();
             } else {
-                const color = { fire: t > 0.55 ? '#ffd27a' : '#ff6a22', nitro: '#5fc9ff', smoke: '#1d1a1a', dust: this.track.docks ? '#9a927f' : '#d29a6c', drop: '#cfeef2' }[p.type];
+                const color = { fire: t > 0.55 ? '#ffd27a' : '#ff6a22', nitro: '#5fc9ff', smoke: '#1d1a1a', dust: this.theme.dust, drop: '#cfeef2' }[p.type];
                 const r = p.size * (hot ? 1.5 : 1.7);
                 ctx.globalAlpha = Math.min(1, t * (p.type === 'smoke' ? 0.75 : p.type === 'dust' ? 0.5 : 0.95));
                 ctx.drawImage(lightSprite('halo', color), p.x - r, p.y - r, r * 2, r * 2);
@@ -544,6 +609,9 @@ export class RaceView {
         for (const e of list) {
             const { x, y } = e.body.pos;
             if (e.kind === 'tree') { this.drawTree(e); continue; }
+            if (e.kind === 'heap') { this.drawHeap(e); continue; }
+            if (e.kind === 'pump') { this.drawPump(e); continue; }
+            if (e.kind === 'derrick' || e.kind === 'flare') { this.drawDerrick(e); continue; }
             const c = e.outline ? this.outline(e) : this.corners(e), top = c.map((p) => this.up(p.x, p.y, e.tall)), n = c.length;
             for (let i = 0; i < n; i++) {
                 const a = c[i], b = c[(i + 1) % n];
@@ -571,6 +639,21 @@ export class RaceView {
                 const o = this.up(x, y, e.tall * 1.25);
                 ctx.beginPath(); top.forEach((p, i) => ctx.lineTo(o.x + (p.x - o.x) * (0.5 + (i % 3) * 0.08), o.y + (p.y - o.y) * (0.5 + (i % 3) * 0.08))); ctx.closePath();
                 ctx.fillStyle = shade(e.color, 0.16); ctx.fill();
+            } else if (e.kind === 'ruin') {
+                // steps up to a dark doorway
+                for (const [k, h] of [[0.72, 1.35], [0.42, 1.75]]) {
+                    const o = this.up(x, y, e.tall * h), q = top.map((p) => ({ x: o.x + (p.x - this.up(x, y, e.tall).x) * k, y: o.y + (p.y - this.up(x, y, e.tall).y) * k }));
+                    ctx.beginPath(); q.forEach((p) => ctx.lineTo(p.x, p.y)); ctx.closePath();
+                    ctx.fillStyle = shade(e.color, k > 0.5 ? -0.12 : 0.1); ctx.fill(); ctx.strokeStyle = shade(e.color, -0.45); ctx.lineWidth = 0.22; ctx.stroke();
+                }
+                const o = this.up(x, y, e.tall * 1.75); ctx.fillStyle = '#23281c'; ctx.beginPath(); ctx.arc(o.x, o.y, e.halfL * 0.16, 0, 7); ctx.fill();
+                ctx.fillStyle = 'rgba(74,112,44,0.75)'; for (let i = 0; i < 4; i++) { const p = top[i], q = this.up(x, y, e.tall); ctx.beginPath(); ctx.arc(q.x + (p.x - q.x) * 0.86, q.y + (p.y - q.y) * 0.86, 0.5 + ((x * 7 + i * 3) % 1 + 1) % 1 * 0.7, 0, 7); ctx.fill(); }
+            } else if (e.kind === 'tank') {
+                const o = this.up(x, y, e.tall), r = e.halfL;
+                ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 0.14; ctx.beginPath(); ctx.arc(o.x, o.y, r * 0.72, 0, 7); ctx.moveTo(o.x + r * 0.36, o.y); ctx.arc(o.x, o.y, r * 0.36, 0, 7);
+                for (let i = 0; i < 6; i++) { const a = i * 1.047; ctx.moveTo(o.x + Math.cos(a) * r * 0.36, o.y + Math.sin(a) * r * 0.36); ctx.lineTo(o.x + Math.cos(a) * r, o.y + Math.sin(a) * r); }
+                ctx.stroke();
+                ctx.fillStyle = shade(e.color, -0.45); ctx.beginPath(); ctx.arc(o.x + r * 0.5, o.y - r * 0.2, r * 0.12, 0, 7); ctx.fill();
             } else if (e.kind === 'house') {
                 const o = this.up(x + e.halfL * 0.3, y, e.tall + 1);
                 ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(e.body.angle); ctx.fillStyle = shade(e.color, -0.3); ctx.fillRect(-1.3, -1, 2.6, 2); ctx.restore();
@@ -581,21 +664,114 @@ export class RaceView {
         const c = Math.cos(e.body.angle), s = Math.sin(e.body.angle), { x, y } = e.body.pos;
         return e.outline.map(([u, v]) => ({ x: x + u * c - v * s, y: y + u * s + v * c }));
     }
+    // Scrap heap: car bodies in layers, the upper ones leaning further out.
+    drawHeap(e) {
+        const { ctx } = this, { x, y } = e.body.pos, c = Math.cos(e.body.angle), s = Math.sin(e.body.angle), W = this.art.cars.wrecks;
+        if (e.halfL > 3) { ctx.fillStyle = 'rgba(38,26,18,0.75)'; ctx.beginPath(); ctx.ellipse(x, y, e.halfL * 1.15, e.halfW * 1.15, e.body.angle, 0, 7); ctx.fill(); }
+        for (const w of e.cars) {
+            const im = W[w.i % W.length], o = this.up(x + w.u * c - w.v * s, y + w.u * s + w.v * c, w.h * 1.6), k = 1 + w.h * 0.02;
+            ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(e.body.angle + w.rot + Math.PI / 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.fillRect(-1.2 * k, -2.45 * k, 2.4 * k, 4.9 * k);
+            ctx.drawImage(im, -1.12 * k, -2.35 * k, 2.24 * k, 4.7 * k); ctx.restore();
+        }
+    }
+    // Pumpjack: a beam nodding on its frame.
+    drawPump(e) {
+        const { ctx } = this, { x, y } = e.body.pos, c = Math.cos(e.body.angle), s = Math.sin(e.body.angle), nod = Math.sin(this.t * 1.5 + e.phase);
+        const P = (u, v, h) => this.up(x + u * c - v * s, y + u * s + v * c, h), line = (a, b, w, color) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };
+        ctx.save(); ctx.translate(x, y); ctx.rotate(e.body.angle); ctx.fillStyle = '#4a4036'; ctx.fillRect(-4.2, -1.5, 8.4, 3); ctx.fillStyle = '#2c2621'; ctx.fillRect(-3.9, -1.1, 2.6, 2.2); ctx.restore();
+        ctx.lineCap = 'butt';
+        const pivot = P(0.2, 0, 6);
+        for (const [u, v] of [[-1, 1.2], [-1, -1.2], [1.4, 1.2], [1.4, -1.2]]) line(P(u, v, 0), pivot, 0.28, '#322c27');
+        const head = P(4.4, 0, 6 + nod * 2.4), tail = P(-3.2, 0, 6 - nod * 2);
+        line(P(4.6, 0, 0), head, 0.12, '#191512');
+        line(tail, head, 0.85, shade(e.color, -0.35)); line(tail, head, 0.5, e.color);
+        const f = Math.atan2(head.y - tail.y, head.x - tail.x);
+        ctx.save(); ctx.translate(head.x, head.y); ctx.rotate(f); ctx.fillStyle = shade(e.color, 0.2); ctx.fillRect(-0.5, -0.75, 1.1, 1.5); ctx.restore();
+        ctx.save(); ctx.translate(tail.x, tail.y); ctx.rotate(f); ctx.fillStyle = '#2a2521'; ctx.fillRect(-0.7, -1.1, 1.5, 2.2); ctx.restore();
+    }
+    // Lattice tower, or the thin one with a flame on top.
+    drawDerrick(e) {
+        const { ctx } = this, { x, y } = e.body.pos, base = this.corners(e), k = 0.3, H = e.tall, at = (i, t) => { const p = base[i % 4], f = 1 - (1 - k) * t; return this.up(x + (p.x - x) * f, y + (p.y - y) * f, H * t); };
+        ctx.fillStyle = 'rgba(30,24,20,0.6)'; ctx.beginPath(); base.forEach((p) => ctx.lineTo(p.x, p.y)); ctx.closePath(); ctx.fill();
+        ctx.lineCap = 'round'; ctx.strokeStyle = shade(e.color, 0.18); ctx.lineWidth = 0.2; ctx.beginPath();
+        for (let i = 0; i < 4; i++) for (let n = 0; n < 5; n++) { const a = at(i, n / 5), b = at(i + 1, (n + 1) / 5), d = at(i, (n + 1) / 5); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(d.x, d.y); ctx.lineTo(a.x, a.y); }
+        ctx.stroke();
+        ctx.fillStyle = shade(e.color, 0.3); ctx.beginPath(); for (let i = 0; i < 4; i++) { const p = at(i, 1); ctx.lineTo(p.x, p.y); } ctx.closePath(); ctx.fill();
+    }
+    // Reflector posts and the bridges over the road: close to the eye, so they rush by.
+    drawPosts() {
+        const { ctx } = this, near = this.stretches.filter((r) => this.seen(r.x, r.y, r.r));
+        ctx.lineCap = 'butt';
+        for (const [h0, h1, w, color] of [[0, 2.4, 0.3, '#ddd6c4'], [1.5, 2.1, 0.32, '#d8342b']]) {
+            ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath();
+            for (const r of near) for (const q of r.posts) { const a = this.up(q.x, q.y, h0), b = this.up(q.x, q.y, h1); ctx.moveTo(a.x, a.y - 0.16); ctx.lineTo(b.x, b.y + 0.16); }
+            ctx.stroke();
+        }
+    }
+    drawGates() {
+        const { ctx } = this;
+        for (const g of this.track.gates) {
+            if (!this.seen(g.x, g.y, g.half + 4)) continue;
+            const P = (v, u, h) => this.up(g.x - g.ty * v + g.tx * u, g.y + g.tx * v + g.ty * u, h), H = 11, face = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach((p) => ctx.lineTo(p.x, p.y)); ctx.closePath(); ctx.fill(); };
+            ctx.lineCap = 'round'; ctx.strokeStyle = '#2e2a27'; ctx.lineWidth = 0.5; ctx.beginPath();
+            for (const v of [-g.half, g.half]) { const a = P(v, 0, 0), b = P(v, 0, H); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+            ctx.stroke();
+            const d = g.start ? 0.8 : 0.42;
+            if (g.start) for (let i = 0; i < 16; i++) for (const j of [0, 1]) { const v0 = -g.half + (i / 16) * g.half * 2, v1 = v0 + g.half / 8; face([P(v0, -d + j * d, H), P(v1, -d + j * d, H), P(v1, j * d, H), P(v0, j * d, H)], (i + j) % 2 ? '#16130f' : '#ece5d6'); }
+            else { face([P(-g.half, -d, H), P(g.half, -d, H), P(g.half, d, H), P(-g.half, d, H)], '#4b4641'); for (let i = 0; i < 12; i += 2) { const v0 = -g.half + (i / 12) * g.half * 2, v1 = v0 + g.half / 6; face([P(v0, -d * 0.45, H), P(v1, -d * 0.45, H), P(v1, d * 0.45, H), P(v0, d * 0.45, H)], '#f2b51d'); } }
+        }
+    }
+    // Wind: streaks past the edges of the picture, along the way we're going.
+    drawSpeed(focus, k) {
+        const { ctx, dpr } = this, b = focus.car.body, v = Math.hypot(b.vel.x, b.vel.y);
+        if (k <= 0 || this.calm) return;
+        const W = innerWidth, H = innerHeight, dx = b.vel.x / v, dy = -b.vel.y / v, R = Math.hypot(W, H) / 2 + 60;
+        this.wind = ((this.wind ?? 0) + (this.dt * v * this.cam.z * 1.5) / (R * 2)) % 64;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.lineCap = 'round';
+        for (const [phase, w, a] of [[0, 1.1, 0.2], [1, 2, 0.26]]) {
+            ctx.strokeStyle = `rgba(${focus.boosting ? '150,215,255' : '255,246,228'},${a * Math.min(1.5, k)})`; ctx.lineWidth = w; ctx.beginPath();
+            for (let i = phase; i < 34; i += 2) {
+                const side = ((i * 0.6180339) % 1) * 2 - 1, off = Math.sign(side) * (0.3 + 0.7 * Math.abs(side)) * R; // none over the car
+                const along = (1 - ((this.wind * (1 + (i % 5) * 0.12) + i * 0.377) % 1) * 2) * R, l = (26 + (i % 7) * 13) * k;
+                const x = W / 2 + dx * along - dy * off, y = H / 2 + dy * along + dx * off;
+                ctx.moveTo(x, y); ctx.lineTo(x - dx * l, y - dy * l);
+            }
+            ctx.stroke();
+        }
+    }
+    // Tail lights smear at speed; nitro leaves a blue streak.
+    drawTrails(racers) {
+        const { ctx } = this;
+        ctx.lineCap = 'butt';
+        for (const [color, width, boost] of [['255,52,30', 0.26, false], ['90,190,255', 0.6, true]]) for (let band = 0; band < 4; band++) {
+            ctx.strokeStyle = `rgba(${color},${[0.42, 0.28, 0.16, 0.07][band]})`; ctx.lineWidth = width; ctx.beginPath();
+            for (const rc of racers) {
+                const T = this.trails.get(rc);
+                if (!T || rc.dead || !!rc.boosting !== boost) continue;
+                const n = T.length, hi = n - 1 - Math.floor((band * n) / 4), lo = Math.max(0, n - 1 - Math.floor(((band + 1) * n) / 4));
+                for (const s of [-1, 1]) for (let i = hi; i > lo; i--) { const a = T[i], b = T[i - 1], w = rc.car.halfW * 0.68 * s; ctx.moveTo(a.x - a.s * w, a.y + a.c * w); ctx.lineTo(b.x - b.s * w, b.y + b.c * w); }
+            }
+            ctx.stroke();
+        }
+    }
     drawTree(e) {
         if (!e.plant) return;
         const { ctx } = this, { x, y } = e.body.pos, { h, r } = treeSize(e), o = this.up(x, y, h);
         ctx.strokeStyle = '#3b2a1c'; ctx.lineWidth = 0.45; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(o.x, o.y); ctx.stroke();
+        if (!e.plant.flat) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(o.x, o.y); ctx.stroke(); }
         ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(e.rot); ctx.drawImage(e.plant.canvas, -r, -r, r * 2, r * 2); ctx.restore();
     }
 
     // ---------- light ----------
     lights(racers) {
         const { sky, race, t } = this, out = [];
-        if (sky.lamps) for (const l of this.track.lamps) {
+        for (const l of this.track.lamps) {
+            if (!sky.lamps && !l.fire) continue;
             if (!this.seen(l.x, l.y, l.r)) continue;
             const k = l.flicker ? (Math.sin(t * 23 + l.seed) + Math.sin(t * 7.3 + l.seed) > -0.9 ? 1 : 0.15) : 1;
-            out.push({ x: l.x, y: l.y, r: l.r, color: l.color, a: 0.95 * k * sky.lamps, shadows: true });
+            out.push({ x: l.x, y: l.y, r: l.r, color: l.color, a: l.fire ? 0.8 + 0.15 * Math.sin(t * 17 + l.seed) : 0.95 * k * sky.lamps, shadows: true, lamp: l });
         }
         for (const rc of racers) {
             const b = rc.car.body, f = fromAngle(b.angle);
@@ -621,28 +797,59 @@ export class RaceView {
         g.fillStyle = sky.ambient; g.fillRect(0, 0, W, H);
         g.globalCompositeOperation = 'lighter';
         const sq = s * q, [, , , , e, f] = this.tf;
-        const solids = [...statics.filter((x) => x.tall > 0.7 && x.kind !== 'rail'), ...clutter.filter((c) => c.kind !== 'cone'), ...racers.filter((r) => r.z < 0.5).map((r) => r.car)];
+        const still = statics.filter((x) => x.tall > 0.7 && !THIN.has(x.kind)), moving = [...clutter.filter((c) => c.kind !== 'cone'), ...racers.filter((r) => r.z < 0.5).map((r) => r.car)], solids = [...still, ...moving];
+        const cut = []; // lights with something in the way
         for (const l of this.lights(racers)) {
-            const x = e * q + l.x * sq, y = f * q - l.y * sq, r = l.r * sq, sprite = lightSprite(l.cone === undefined ? 'round' : 'cone', l.color);
-            const near = l.shadows ? solids.filter((o) => o !== l.self && Math.hypot(o.body.pos.x - l.x, o.body.pos.y - l.y) < l.r + o.radius) : [];
+            const cone = l.cone !== undefined, c = cone ? Math.cos(l.cone) : 1, d = cone ? Math.sin(l.cone) : 0;
+            l.x0 = e * q + l.x * sq; l.y0 = f * q - l.y * sq;
+            l.sprite = l.lamp ? this.lampSprite(l.lamp) : lightSprite(cone ? 'cone' : 'round', l.color);
+            // the lit part in the light's own frame (m): a cone needs no room behind or far aside
+            const [u0, u1, v] = cone ? [-l.r * 0.15, l.r, l.r * 0.42] : [-l.r, l.r, l.r];
+            const near = l.shadows ? (l.lamp ? moving : solids).filter((o) => {
+                if (o === l.self || o.kind === 'tree') return false;
+                const dx = o.body.pos.x - l.x, dy = o.body.pos.y - l.y, R = o.radius, a = dx * c + dy * d, b = -dx * d + dy * c;
+                return a > u0 - R && a < u1 + R && Math.abs(b) < v + R && dx * dx + dy * dy < (l.r + R) ** 2;
+            }) : [];
+            if (near.length) { cut.push(Object.assign(l, { near, c, d, u0, v, w: Math.ceil((u1 - u0) * sq) + 2, h: Math.ceil(v * 2 * sq) + 2 })); continue; }
+            const r = l.r * sq;
             g.globalAlpha = Math.min(1, l.a);
-            if (!near.length) {
-                g.save(); g.translate(x, y); if (l.cone !== undefined) g.rotate(-l.cone);
-                g.drawImage(sprite, -r, -r, r * 2, r * 2); g.restore();
-                continue;
-            }
-            // draw the light by itself, cut the shadows out, then add it
-            const n = Math.ceil(r * 2) + 2, sh = this.shade, c = this.shadeCtx;
-            if (sh.width < n) sh.width = sh.height = n + 32;
-            c.setTransform(1, 0, 0, 1, 0, 0);
-            c.globalCompositeOperation = 'source-over';
-            c.clearRect(0, 0, n, n);
-            c.save(); c.translate(n / 2, n / 2); if (l.cone !== undefined) c.rotate(-l.cone); c.drawImage(sprite, -r, -r, r * 2, r * 2); c.restore();
-            c.globalCompositeOperation = 'destination-out';
-            c.setTransform(sq, 0, 0, -sq, n / 2 - l.x * sq, n / 2 + l.y * sq);
-            c.fillStyle = 'rgba(0,0,0,0.92)';
-            for (const o of near) this.castShadow(c, l, o);
-            g.drawImage(sh, 0, 0, n, n, x - n / 2, y - n / 2, n, n);
+            g.setTransform(c, -d, d, c, l.x0, l.y0);
+            g.drawImage(l.sprite, -r, -r, r * 2, r * 2);
+        }
+        // Draw those side by side on one sheet, cut all the shadows out there, then
+        // add them up. Going back and forth between canvases for every light is
+        // what phones are slow at.
+        const sh = this.shade, k = this.shadeCtx;
+        cut.sort((a, b) => b.h - a.h);
+        let px = 0, py = 0, row = 0;
+        const wide = Math.max(1024, ...cut.map((l) => l.w));
+        for (const l of cut) {
+            if (px + l.w > wide) { px = 0; py += row; row = 0; }
+            l.px = px; l.py = py; px += l.w; row = Math.max(row, l.h);
+        }
+        if (sh.width < wide || sh.height < py + row) { sh.width = wide; sh.height = Math.max(sh.height, Math.ceil((py + row) / 256) * 256); }
+        k.setTransform(1, 0, 0, 1, 0, 0);
+        k.globalCompositeOperation = 'source-over';
+        k.clearRect(0, 0, wide, py + row);
+        k.fillStyle = 'rgba(0,0,0,0.92)';
+        for (const l of cut) {
+            k.save();
+            k.beginPath(); k.rect(l.px, l.py, l.w, l.h); k.clip();
+            const r = l.r * sq, x = l.px + 1 - l.u0 * sq, y = l.py + 1 + l.v * sq;
+            k.setTransform(1, 0, 0, 1, x, y);
+            k.drawImage(l.sprite, -r, -r, r * 2, r * 2);
+            k.globalCompositeOperation = 'destination-out';
+            // world -> the light's own frame, y down
+            k.setTransform(l.c * sq, l.d * sq, l.d * sq, -l.c * sq, x - (l.x * l.c + l.y * l.d) * sq, y + (l.y * l.c - l.x * l.d) * sq);
+            k.beginPath();
+            for (const o of l.near) this.castShadow(k, l, o);
+            k.fill();
+            k.restore();
+        }
+        for (const l of cut) {
+            g.globalAlpha = Math.min(1, l.a);
+            g.setTransform(l.c, -l.d, l.d, l.c, l.x0, l.y0);
+            g.drawImage(sh, l.px, l.py, l.w, l.h, l.u0 * sq - 1, -l.v * sq - 1, l.w, l.h);
         }
         g.globalAlpha = 1;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -653,10 +860,22 @@ export class RaceView {
         if (this.skyId !== 'day') { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = this.skyId === 'night' ? 0.09 : 0.04; ctx.drawImage(lm, 0, 0, W, H, 0, 0, W / q, H / q); ctx.globalAlpha = 1; }
         ctx.globalCompositeOperation = 'source-over';
     }
-    // The dark behind a solid thing: its far edges stretched away from the light.
+    // A street lamp's light with the shadows of everything that never moves, made once.
+    lampSprite(l) {
+        if (l.sprite) return l.sprite;
+        const n = Math.ceil(l.r * 2 * 5), k = n / (l.r * 2), c = canvasOf(n, n), g = c.getContext('2d');
+        g.drawImage(lightSprite('round', l.color), 0, 0, n, n);
+        g.globalCompositeOperation = 'destination-out';
+        g.setTransform(k, 0, 0, -k, n / 2 - l.x * k, n / 2 + l.y * k);
+        g.fillStyle = 'rgba(0,0,0,0.92)';
+        g.beginPath();
+        for (const o of this.race.statGrid.near(v2(l.x, l.y), l.r + 14)) if (o.tall > 0.7 && !THIN.has(o.kind) && Math.hypot(o.body.pos.x - l.x, o.body.pos.y - l.y) > 0.5 && Math.hypot(o.body.pos.x - l.x, o.body.pos.y - l.y) < l.r + o.radius) this.castShadow(g, l, o);
+        g.fill();
+        return (l.sprite = c);
+    }
+    // Adds to the path the dark behind a solid thing: its far edges stretched away from the light.
     castShadow(c, l, o) {
         const p = this.corners(o), far = l.r * 2.2;
-        if (o.kind === 'tree') return;
         const low = o.tall < 1.3 || o.kind === 'car'; // low things: the light passes over after a while
         for (let i = 0; i < 4; i++) {
             const a = p[i], b = p[(i + 1) % 4];
@@ -664,7 +883,7 @@ export class RaceView {
             if ((b.y - a.y) * (l.x - a.x) - (b.x - a.x) * (l.y - a.y) > 0) continue;
             const ray = (q) => { const dx = q.x - l.x, dy = q.y - l.y, d = Math.hypot(dx, dy) || 0.01, k = low ? Math.min(far, 5 + d * 0.9) / d : far / d; return { x: q.x + dx * k, y: q.y + dy * k }; };
             const a2 = ray(a), b2 = ray(b);
-            c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.lineTo(b2.x, b2.y); c.lineTo(a2.x, a2.y); c.closePath(); c.fill();
+            c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.lineTo(b2.x, b2.y); c.lineTo(a2.x, a2.y); c.closePath();
         }
     }
 
@@ -679,6 +898,8 @@ export class RaceView {
             for (let i = 0; i < n; i++) if ((i * 7 + Math.round(a.x)) % 3) { const u = (i + 0.3) / n, w = (i + 0.7) / n, p = m(m(a, b, u), m(c, d, u), 0.6), q = m(m(a, b, w), m(c, d, w), 0.6); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); }
             ctx.stroke();
         }
+        for (const l of this.track.lamps) if (l.fire && this.seen(l.x, l.y, 10)) { const p = this.up(l.x, l.y, 9), w = Math.sin(t * 13 + l.seed) * 0.4; halo(p.x + w, p.y, 4.4, '#ff6a22'); halo(p.x + w * 1.6, p.y + 0.5, 2.6, '#ffd27a'); }
+        this.drawTrails(racers);
         this.drawParticles(true);
         ctx.lineCap = 'round';
         ctx.strokeStyle = 'rgba(255,214,130,0.9)'; ctx.lineWidth = 0.16; ctx.beginPath();

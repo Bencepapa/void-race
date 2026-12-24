@@ -5,6 +5,7 @@ import { v2 } from '../vec.js';
 import { Body } from '../body.js';
 import { solid } from '../city.js';
 import { rng } from '../level.js';
+import { THEMES } from './themes.js';
 
 const STEP = 2;            // m between path samples
 export const OFF = 0, ASPHALT = 1, DIRT = 2, WATER = 3;
@@ -69,7 +70,11 @@ export function loose(kind, x, y, r) {
     return { kind, body, halfL: half, halfW: half, radius: Math.SQRT2 * half, drag: d.drag, hp: d.hp, tall: d.tall };
 }
 
-export function buildTrack(def) {
+// The hull of a ship in its own frame: square stern, blunt bow.
+export const hull = (l, w) => [[-l / 2, -w * 0.42], [-l / 2, w * 0.42], [-l / 2 + 8, w / 2], [l / 2 - 26, w / 2], [l / 2 - 8, w * 0.36], [l / 2, w * 0.2], [l / 2, -w * 0.2], [l / 2 - 8, -w * 0.36], [l / 2 - 26, -w / 2], [-l / 2 + 8, -w / 2]];
+
+// With { mapOnly } just the paths, for the little map in the menu.
+export function buildTrack(def, { mapOnly = false } = {}) {
     const r = rng(def.seed);
     const M = def.main, N = M.length, m = (i) => M[(i + N) % N];
 
@@ -91,10 +96,11 @@ export function buildTrack(def) {
         for (let i = 1; i < c.length - 2; i++) for (let k = 0; k < 16; k++) pts.push(catmull(c[i - 1], c[i], c[i + 1], c[i + 2], k / 16));
         pts.push([B.x, B.y]);
         const p = new Path(pts, { width: b.width, kind: b.kind, name: b.name });
-        p.aS = ctrlS[b.a]; p.bS = ctrlS[b.b];
+        p.aS = ctrlS[b.a]; p.bS = ctrlS[b.b]; p.planks = b.planks ?? 0;
         return p;
     });
     const paths = [main, ...branches];
+    if (mapOnly) return { def, main, branches, paths };
     // race distance (0..L) of every sample; a branch is stretched over the main road it replaces
     for (const p of paths) for (const q of p.pts) q.m = p === main ? q.s : p.aS + (q.s / p.length) * (p.bS - p.aS);
     const pathOf = (k) => (k === 'main' ? main : branches[k]);
@@ -120,6 +126,14 @@ export function buildTrack(def) {
         for (const [x, y] of pts) paint(x, y, w.width / 2, WATER);
         return { pts, width: w.width };
     });
+    // ships: solid ground in the water, with a gangway up to them
+    const ships = (def.ships ?? []).map((d) => {
+        const c = Math.cos(d.a), s = Math.sin(d.a), at = (u, v) => ({ x: d.x + u * c - v * s, y: d.y + u * s + v * c }), shape = hull(d.len, d.w);
+        const half = (u) => { for (let i = 1; i < 5; i++) if (u <= shape[i + 1][0]) return shape[i][1] + (shape[i + 1][1] - shape[i][1]) * (u - shape[i][0]) / (shape[i + 1][0] - shape[i][0]); return 0; };
+        for (let u = -d.len / 2; u <= d.len / 2; u += 0.5) for (let v = -half(u); v <= half(u); v += 0.5) { const q = at(u, v); map[Math.floor(q.y - bounds.y0) * gw + Math.floor(q.x - bounds.x0)] = ASPHALT; }
+        return { ...d, at, outline: shape.map(([u, v]) => at(u, v)) };
+    });
+    for (const p of branches) if (p.planks) for (const q of p.pts) if (q.s < p.planks * p.length) paint(q.x, q.y, p.width / 2, ASPHALT);
     // the main road goes over the water on a bridge
     const bridges = [];
     for (const q of main.pts) {
@@ -150,12 +164,12 @@ export function buildTrack(def) {
     const statics = [], trees = [], lamps = [], barriers = [];
     const roadGap = (x, y) => { // distance from the nearest road edge or water
         let d = Infinity;
-        for (const p of paths) for (let i = 0; i < p.pts.length; i += 2) d = Math.min(d, Math.hypot(p.pts[i].x - x, p.pts[i].y - y) - p.width / 2);
+        for (const p of paths) for (let i = 0; i < p.pts.length; i += 2) { const dx = p.pts[i].x - x, dy = p.pts[i].y - y, q = dx * dx + dy * dy, w = p.width / 2; if (q < (d + w) ** 2) d = Math.sqrt(q) - w; }
         for (const w of water) for (let i = 0; i < w.pts.length; i += 3) d = Math.min(d, Math.hypot(w.pts[i][0] - x, w.pts[i][1] - y) - w.width / 2);
         return d;
     };
-    const free = (x, y, rad, gap) => roadGap(x, y) > rad + gap && !statics.some((s) => Math.hypot(s.body.pos.x - x, s.body.pos.y - y) < s.radius + rad + 0.5);
-    const docks = def.theme === 'docks';
+    const free = (x, y, rad, gap, road = roadGap(x, y)) => road > rad + gap && !statics.some((s) => { const dx = s.body.pos.x - x, dy = s.body.pos.y - y, R = s.radius + rad + 0.5; return dx * dx + dy * dy < R * R; });
+    const docks = def.theme === 'docks', theme = THEMES[def.theme];
     const CONTAINERS = ['#8c3b2e', '#2f5d7c', '#4d6b3c', '#a9772b', '#6b6f75', '#7a3f5c'];
     const BRICK = ['#4a4643', '#57504a', '#3f464d', '#5a4a40'];
     const ROCK = ['#8f4f33', '#9c5a3a', '#7e432b', '#a86643'];
@@ -178,6 +192,13 @@ export function buildTrack(def) {
     }
     // Big things lining the road, then a scatter further out.
     const place = (x, y, a) => {
+        if (theme.scatter) {
+            const o = theme.scatter(r), rad = Math.hypot(o.hl, o.hw);
+            if (!free(x, y, o.hl > o.hw * 1.8 ? o.hl * 0.75 : rad * 0.97, 2.2)) return;
+            if (o.round) o.extra.outline = Array.from({ length: 18 }, (_, i) => [Math.cos(i * 0.349) * o.hl * 1.06, Math.sin(i * 0.349) * o.hl * 1.06]);
+            statics.push(solid(o.kind, x, y, o.hl, o.hw, o.extra, a + (o.turn ?? 0)));
+            return;
+        }
         if (docks) {
             const big = r() < 0.3;
             const hl = big ? 7 + r() * 6 : 6.1, hw = big ? 5 + r() * 4 : 2.45, rad = Math.hypot(hl, hw);
@@ -193,18 +214,39 @@ export function buildTrack(def) {
             statics.push(solid('rock', x, y, hl * 0.93, hw * 0.93, { tall: 4 + r() * 10, color: pick(ROCK), outline }, a + (r() - 0.5) * 0.6));
         }
     };
-    for (const p of paths) for (let s = 0; s < p.length; s += docks ? 9 : 8) for (const side of [-1, 1]) {
+    for (const p of paths) for (let s = 0; s < p.length; s += theme.every ?? (docks ? 9 : 8)) for (const side of [-1, 1]) {
         if (r() < 0.25) continue;
         const q = p.at(s, side * (p.width / 2 + 5 + r() * 9));
         place(q.x, q.y, Math.atan2(q.ty, q.tx));
     }
-    for (let i = 0; i < 700; i++) {
+    for (let i = 0; i < (theme.dense ?? 700); i++) {
         const x = bounds.x0 + r() * (bounds.x1 - bounds.x0), y = bounds.y0 + r() * (bounds.y1 - bounds.y0);
-        if (roadGap(x, y) > 14) place(x, y, docks ? Math.round(r()) * Math.PI / 2 : r() * 3);
-        else if (r() < (docks ? 0.12 : 0.35) && free(x, y, 1.6, 2)) {
+        const road = roadGap(x, y);
+        if (road > 14 && !(theme.dense && i % 16)) place(x, y, docks || theme.square ? Math.round(r()) * Math.PI / 2 : r() * 3);
+        else if (theme.plants) {
+            if (r() > theme.plants[0] || !free(x, y, 1.4, 1.8, road)) continue;
+            const sort = pick(theme.plants[1]), t = solid('tree', x, y, 0.45, 0.45, { tall: 4.5, bare: sort === 'bare', sort, rot: r() * 6.28 });
+            statics.push(t); trees.push(t);
+        } else if (r() < (docks ? 0.12 : 0.35) && free(x, y, 1.6, 2)) {
             const t = solid('tree', x, y, 0.45, 0.45, { tall: 4.5, bare: !docks || r() < 0.5, rot: r() * 6.28 });
             statics.push(t); trees.push(t);
         }
+    }
+    // What stands on the ships, and a railing round them where no road crosses it
+    for (const d of ships) {
+        for (const [kind, u, v, hl, hw, tall, color] of d.props) {
+            const q = d.at(u, v), extra = { tall, color, lit: kind === 'house' };
+            if (kind === 'tank') extra.outline = Array.from({ length: 14 }, (_, i) => [Math.cos(i * 0.449) * hl, Math.sin(i * 0.449) * hl]);
+            statics.push(solid(kind, q.x, q.y, kind === 'tank' ? hl * 0.9 : hl, kind === 'tank' ? hw * 0.9 : hw, extra, d.a));
+        }
+        d.outline.forEach((a, i) => {
+            const b = d.outline[(i + 1) % d.outline.length], l = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.round(l / 3));
+            for (let k = 0; k < n; k++) {
+                const x = a.x + ((b.x - a.x) * (k + 0.5)) / n, y = a.y + ((b.y - a.y) * (k + 0.5)) / n;
+                if (branches.some((p) => p.pts.some((q) => Math.hypot(q.x - x, q.y - y) < p.width / 2 + 1.4))) continue;
+                statics.push(solid('rail', x, y, l / n / 2, 0.2, { tall: 0.8 }, Math.atan2(b.y - a.y, b.x - a.x)));
+            }
+        });
     }
     // Edge walls
     const cx = (bounds.x0 + bounds.x1) / 2, cy = (bounds.y0 + bounds.y1) / 2, hx = (bounds.x1 - bounds.x0) / 2, hy = (bounds.y1 - bounds.y0) / 2;
@@ -213,8 +255,21 @@ export function buildTrack(def) {
     // Street lamps along the roads, alternating sides (light only: nothing to hit).
     for (const p of paths) for (let s = 14, i = 0; s < p.length - 8; s += p === main ? 38 : 30, i++) {
         const q = p.at(s, (i % 2 ? 1 : -1) * (p.width / 2 + 1.4));
-        if (surface(q.x, q.y) === OFF) lamps.push({ x: q.x, y: q.y, color: docks ? (i % 3 ? '#ffb45e' : '#9fd0ff') : '#ff9a4a', r: docks ? 27 : 20, flicker: r() < 0.12, seed: r() * 100 });
+        if (surface(q.x, q.y) === OFF) lamps.push({ x: q.x, y: q.y, color: theme.lamps[0][i % 3 ? 0 : 1], r: theme.lamps[1], flicker: r() < 0.12, seed: r() * 100 });
     }
+
+    // Gas flares burn day and night.
+    for (const e of statics) if (e.kind === 'flare') lamps.push({ x: e.body.pos.x, y: e.body.pos.y, color: '#ff8a35', r: 30, fire: true, flicker: false, seed: e.body.pos.x });
+
+    // Things over the road: the start gate and sign bridges on straight bits.
+    // Nothing to hit, but they rush past nicely.
+    const gates = [{ s: 3, start: true }];
+    for (const f of [0.17, 0.34, 0.5, 0.67, 0.84]) {
+        let best = null;
+        for (let s = f * L - 45; s < f * L + 45; s += 3) { const k = Math.abs(main.at(s).k) + Math.abs(main.at(s + 6).k); if (!best || k < best.k) best = { s, k }; }
+        gates.push({ s: best.s });
+    }
+    for (const g of gates) { const q = main.at(g.s); Object.assign(g, { x: q.x, y: q.y, tx: q.tx, ty: q.ty, half: main.width / 2 + 1.8 }); }
 
     // ---------- loose clutter and items ----------
     const clutter = [];
@@ -238,7 +293,7 @@ export function buildTrack(def) {
         const back = 10 + i * 7, q = main.at(-back, i % 2 ? -3.4 : 3.4);
         grid.push({ x: q.x, y: q.y, angle: Math.atan2(q.ty, q.tx), dist: -back });
     }
-    return { def, main, branches, paths, length: L, bounds, surface, ground, ramps, water, bridges, statics, trees, lamps, clutter, items, grid, docks };
+    return { def, main, branches, paths, length: L, bounds, surface, ground, ramps, water, bridges, statics, trees, lamps, clutter, items, grid, docks, ships, gates };
 }
 
 // Closest point of the race to (x, y), looking only near race distance `hint`

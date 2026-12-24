@@ -29,13 +29,13 @@ export class RaceAudio {
             s.connect(bp).connect(gg).connect(this.out); s.start();
             return { s, g: gg };
         };
-        this.eng = { g, f, osc, skid: loop(1500, 5), jet: loop(700, 0.8) };
+        this.eng = { g, f, osc, skid: loop(1500, 5), jet: loop(700, 0.8), wind: loop(1100, 0.4) };
     }
     engineOff() {
         const e = this.eng;
         if (!e) return;
         for (const { o } of e.osc) o.stop();
-        e.skid.s.stop(); e.jet.s.stop();
+        e.skid.s.stop(); e.jet.s.stop(); e.wind.s.stop();
         this.eng = null;
     }
     set({ speed, throttle, skid, nitro, air }) {
@@ -49,6 +49,7 @@ export class RaceAudio {
         e.f.frequency.setTargetAtTime(350 + rev * 500 + (throttle > 0 ? 700 : 0), t, 0.08);
         e.g.gain.setTargetAtTime(throttle > 0 ? 0.13 : 0.075, t, 0.08);
         e.skid.g.gain.setTargetAtTime(skid ? 0.16 : 0, t, 0.05);
+        e.wind.g.gain.setTargetAtTime(Math.min(1.3, speed / 45) ** 2.5 * 0.11, t, 0.15);
         e.jet.g.gain.setTargetAtTime(nitro ? 0.3 : 0, t, 0.05);
     }
 

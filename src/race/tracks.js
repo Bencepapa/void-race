@@ -7,6 +7,9 @@
 //   ramps     on 'main' or a branch (index), at = fraction of that path, lat = sideways offset
 //   clutter   rows of loose things to shove around: { path, at, kind, n, lat }
 //   items     rows of pick-ups across the road: { path, at, n }
+//   ships     moored hulls you can drive on: { x, y, a, len, w, props } with props in the
+//             ship's own frame [kind, u, v, halfL, halfW, tall, colour]; a 'deck' branch runs
+//             over one, and `planks` is the share of it that also covers the water before it
 
 export const TRACKS = [
     {
@@ -68,6 +71,110 @@ export const TRACKS = [
             { path: 'main', at: 0.05, n: 3 }, { path: 'main', at: 0.2, n: 3 }, { path: 'main', at: 0.33, n: 2 },
             { path: 'main', at: 0.46, n: 3 }, { path: 'main', at: 0.62, n: 3 }, { path: 'main', at: 0.8, n: 3 }, { path: 'main', at: 0.94, n: 2 },
             { path: 0, at: 0.8, n: 2 }, { path: 1, at: 0.35, n: 2 }, { path: 2, at: 0.75, n: 2 },
+        ],
+    },
+    {
+        id: 'junk', name: 'Roncstelep', blurb: 'Szűk kanyarok roncshalmok közt. Itt végzi, aki lassú.',
+        theme: 'junk', light: 'sunset', width: 16, seed: 31,
+        main: [[0, 0], [70, 0], [125, -25], [165, -75], [225, -82], [258, -30], [225, 25], [165, 45], [148, 95], [185, 140], [160, 190], [90, 190], [45, 145], [15, 95], [-40, 92], [-78, 140], [-135, 142], [-168, 85], [-140, 25], [-70, 0]],
+        branches: [
+            { name: 'Présgép-sikátor', a: 5, b: 9, pts: [[266, 40], [240, 100]], width: 9, kind: 'dirt' },
+            { name: 'Bontóudvar', a: 13, b: 18, pts: [[-30, 58], [-90, 62]], width: 9, kind: 'dirt' },
+        ],
+        water: [],
+        ramps: [{ path: 0, at: 0.42, len: 7, h: 1.4, w: 6 }, { path: 'main', at: 0.035, len: 6, h: 1.1, w: 6, lat: 4 }],
+        clutter: [
+            { path: 'main', at: 0.075, kind: 'tyres', n: 5, lat: 4 }, { path: 'main', at: 0.2, kind: 'tyres', n: 4, lat: -5 },
+            { path: 'main', at: 0.33, kind: 'barrel', n: 3, lat: 6 }, { path: 'main', at: 0.47, kind: 'crate', n: 4, lat: -4 },
+            { path: 'main', at: 0.6, kind: 'tyres', n: 5, lat: 4 }, { path: 'main', at: 0.78, kind: 'barrel', n: 4, lat: -5 }, { path: 'main', at: 0.92, kind: 'tyres', n: 4, lat: 5 },
+            { path: 0, at: 0.58, kind: 'tyres', n: 4, lat: 0 }, { path: 1, at: 0.4, kind: 'barrel', n: 2, lat: 2.5 }, { path: 1, at: 0.65, kind: 'tyres', n: 3, lat: -2 },
+        ],
+        items: [
+            { path: 'main', at: 0.1, n: 3 }, { path: 'main', at: 0.27, n: 2 }, { path: 'main', at: 0.41, n: 3 }, { path: 'main', at: 0.55, n: 2 },
+            { path: 'main', at: 0.7, n: 3 }, { path: 'main', at: 0.86, n: 3 }, { path: 0, at: 0.75, n: 2 }, { path: 1, at: 0.5, n: 2 },
+        ],
+    },
+    {
+        id: 'harbour', name: 'Tankerkikötő', blurb: 'Konténerek és tartályok. Aki mer, a tanker fedélzetén vág át, és az orráról ugrik partra.',
+        theme: 'harbour', light: 'night', width: 17, seed: 47,
+        main: [[0, -120], [80, -120], [150, -110], [190, -65], [180, 0], [120, 32], [108, 85], [160, 130], [150, 185], [80, 200], [10, 180], [-20, 125], [-12, 60], [-55, 20], [-120, 30], [-165, -10], [-155, -75], [-95, -115]],
+        branches: [
+            { name: 'Tanker', a: 10, b: 15, pts: [[-53.8, 157.2], [-80.3, 137.5], [-107.6, 117.2], [-133.3, 98.1], [-157.4, 80.2], [-172, 54]], width: 10, kind: 'deck', planks: 0.4 },
+            { name: 'Konténersor', a: 3, b: 8, pts: [[216, 10], [222, 90], [200, 150]], width: 9, kind: 'asphalt' },
+        ],
+        water: [{ pts: [[-85.1, 133.9], [-127.7, 102.3]], width: 64 }, { pts: [[-86, 208], [-176, 141]], width: 100 }],
+        ships: [{ x: -103.6, y: 120.2, a: -2.503, len: 104, w: 30, props: [
+            ['house', -45, 10.4, 6, 3.6, 11, '#d8d4c8'], ['house', -45, -10.4, 6, 3.6, 8, '#d8d4c8'],
+            ['tank', -30, 10.6, 3, 3, 2.5, '#8c3b2e'], ['tank', -22, 10.6, 3, 3, 2.5, '#8c3b2e'], ['tank', -14, 10.6, 3, 3, 2.5, '#8c3b2e'],
+            ['container', -24, -10.8, 6.1, 2.45, 5.2, '#2f5d7c'], ['container', -8, -10.8, 6.1, 2.45, 2.6, '#a9772b'],
+            ['container', 6, 10.8, 6.1, 2.45, 5.2, '#4d6b3c'], ['tank', 10, -10.6, 3, 3, 2.5, '#8c3b2e'], ['tank', 18, -10.6, 3, 3, 2.5, '#8c3b2e'], ['container', 22, 10.8, 6.1, 2.45, 2.6, '#7a3f5c'],
+        ] }],
+        ramps: [{ path: 0, at: 0.6, len: 9, h: 1.8, w: 9 }, { path: 'main', at: 0.05, len: 7, h: 1.3, w: 6, lat: 4 }],
+        clutter: [
+            { path: 'main', at: 0.09, kind: 'crate', n: 5, lat: 4 }, { path: 'main', at: 0.22, kind: 'cone', n: 5, lat: -5 }, { path: 'main', at: 0.36, kind: 'barrel', n: 3, lat: 6 },
+            { path: 'main', at: 0.52, kind: 'crate', n: 4, lat: -5 }, { path: 'main', at: 0.7, kind: 'barrel', n: 3, lat: 5 }, { path: 'main', at: 0.88, kind: 'tyres', n: 4, lat: -5 },
+            { path: 0, at: 0.4, kind: 'barrel', n: 2, lat: 2.8 }, { path: 1, at: 0.35, kind: 'crate', n: 4, lat: 0 }, { path: 1, at: 0.7, kind: 'barrel', n: 2, lat: -2.5 },
+        ],
+        items: [
+            { path: 'main', at: 0.13, n: 3 }, { path: 'main', at: 0.3, n: 2 }, { path: 'main', at: 0.44, n: 3 }, { path: 'main', at: 0.63, n: 3 }, { path: 'main', at: 0.8, n: 3 }, { path: 'main', at: 0.94, n: 2 },
+            { path: 0, at: 0.36, n: 2 }, { path: 0, at: 0.48, n: 2 }, { path: 1, at: 0.5, n: 2 },
+        ],
+    },
+    {
+        id: 'desert', name: 'Csontsivatag', blurb: 'Gyors, széles ívek homokkő falak közt. Itt számít a végsebesség.',
+        theme: 'desert', light: 'day', width: 18, seed: 59,
+        main: [[0, 0], [110, 0], [205, 25], [255, 95], [215, 170], [125, 180], [60, 135], [-10, 128], [-65, 175], [-145, 188], [-205, 130], [-190, 50], [-110, 5]],
+        branches: [
+            { name: 'Keselyűhágó', a: 5, b: 9, pts: [[45, 212], [-40, 232], [-100, 215]], width: 10, kind: 'dirt' },
+            { name: 'Dűnekerülő', a: 1, b: 3, pts: [[185, -18], [252, 18]], width: 10, kind: 'dirt' },
+        ],
+        water: [],
+        ramps: [{ path: 0, at: 0.4, len: 9, h: 1.8, w: 8 }, { path: 'main', at: 0.24, len: 7, h: 1.3, w: 7, lat: 4 }, { path: 1, at: 0.45, len: 7, h: 1.3, w: 7 }],
+        clutter: [
+            { path: 'main', at: 0.06, kind: 'barrel', n: 3, lat: -6 }, { path: 'main', at: 0.3, kind: 'tyres', n: 4, lat: 5 }, { path: 'main', at: 0.45, kind: 'crate', n: 4, lat: -5 },
+            { path: 'main', at: 0.66, kind: 'barrel', n: 3, lat: 6 }, { path: 'main', at: 0.87, kind: 'tyres', n: 5, lat: 5 }, { path: 0, at: 0.62, kind: 'crate', n: 3, lat: 1 },
+        ],
+        items: [
+            { path: 'main', at: 0.09, n: 3 }, { path: 'main', at: 0.2, n: 2 }, { path: 'main', at: 0.35, n: 3 }, { path: 'main', at: 0.54, n: 3 }, { path: 'main', at: 0.72, n: 3 }, { path: 'main', at: 0.92, n: 3 },
+            { path: 0, at: 0.75, n: 2 }, { path: 1, at: 0.7, n: 2 },
+        ],
+    },
+    {
+        id: 'jungle', name: 'Zöld pokol', blurb: 'Kígyózó út a dzsungelben, romok, hidak és egy folyóugrás.',
+        theme: 'jungle', light: 'day', width: 16, seed: 71,
+        main: [[0, -60], [70, -70], [130, -110], [195, -98], [218, -30], [175, 22], [185, 80], [235, 122], [212, 182], [140, 185], [95, 130], [40, 108], [0, 155], [-65, 172], [-122, 130], [-108, 65], [-150, 20], [-172, -45], [-120, -95], [-55, -72]],
+        branches: [
+            { name: 'Folyóugrás', a: 9, b: 13, pts: [[70, 192], [0, 206]], width: 10, kind: 'dirt' },
+            { name: 'Romváros', a: 2, b: 5, pts: [[165, -72], [168, -28]], width: 9, kind: 'dirt' },
+        ],
+        water: [{ pts: [[45, 290], [52, 200], [68, 122], [62, 50], [38, 0], [32, -65], [40, -180]], width: 13 }],
+        ramps: [{ path: 0, at: 0.35, len: 8, h: 1.7, w: 8 }, { path: 'main', at: 0.27, len: 6, h: 1.1, w: 6, lat: -4 }],
+        clutter: [
+            { path: 'main', at: 0.12, kind: 'crate', n: 4, lat: 5 }, { path: 'main', at: 0.3, kind: 'crate', n: 4, lat: -4 }, { path: 'main', at: 0.42, kind: 'barrel', n: 3, lat: 5 },
+            { path: 'main', at: 0.62, kind: 'crate', n: 4, lat: -5 }, { path: 'main', at: 0.8, kind: 'barrel', n: 3, lat: 6 }, { path: 1, at: 0.55, kind: 'crate', n: 3, lat: 0 },
+        ],
+        items: [
+            { path: 'main', at: 0.05, n: 3 }, { path: 'main', at: 0.2, n: 2 }, { path: 'main', at: 0.36, n: 3 }, { path: 'main', at: 0.5, n: 2 }, { path: 'main', at: 0.68, n: 3 }, { path: 'main', at: 0.88, n: 3 },
+            { path: 0, at: 0.75, n: 2 }, { path: 1, at: 0.4, n: 2 },
+        ],
+    },
+    {
+        id: 'oil', name: 'Olajmező', blurb: 'Bólogató kutak, lángoló fáklyák, és egy olajtó, amit át kell ugratni.',
+        theme: 'oil', light: 'night', width: 17, seed: 83,
+        main: [[0, 0], [90, -5], [165, -22], [215, -75], [285, -82], [320, -20], [280, 42], [205, 60], [182, 115], [225, 162], [185, 215], [95, 208], [40, 155], [-35, 142], [-90, 185], [-160, 165], [-172, 90], [-125, 35], [-70, 5]],
+        branches: [
+            { name: 'Csővezeték', a: 5, b: 9, pts: [[318, 55], [275, 118]], width: 10, kind: 'dirt' },
+            { name: 'Olajtó', a: 11, b: 14, pts: [[25, 208], [-35, 208]], width: 10, kind: 'dirt' },
+        ],
+        water: [{ pts: [[2, 260], [-4, 208], [-2, 186]], width: 14 }],
+        ramps: [{ path: 1, at: 0.42, len: 8, h: 1.8, w: 8 }, { path: 0, at: 0.4, len: 7, h: 1.3, w: 7 }, { path: 'main', at: 0.88, len: 7, h: 1.3, w: 7, lat: 4 }],
+        clutter: [
+            { path: 'main', at: 0.08, kind: 'barrel', n: 4, lat: 5 }, { path: 'main', at: 0.24, kind: 'crate', n: 3, lat: -6 }, { path: 'main', at: 0.4, kind: 'tyres', n: 4, lat: 5 },
+            { path: 'main', at: 0.55, kind: 'barrel', n: 2, lat: -5 }, { path: 'main', at: 0.72, kind: 'tyres', n: 3, lat: 6 }, { path: 'main', at: 0.93, kind: 'crate', n: 4, lat: 4 }, { path: 0, at: 0.62, kind: 'barrel', n: 3, lat: 0 },
+        ],
+        items: [
+            { path: 'main', at: 0.05, n: 3 }, { path: 'main', at: 0.18, n: 3 }, { path: 'main', at: 0.33, n: 2 }, { path: 'main', at: 0.48, n: 3 }, { path: 'main', at: 0.65, n: 3 }, { path: 'main', at: 0.82, n: 3 },
+            { path: 0, at: 0.75, n: 2 }, { path: 1, at: 0.8, n: 2 },
         ],
     },
 ];

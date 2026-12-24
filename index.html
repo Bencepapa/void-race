@@ -34,7 +34,7 @@
         section h2 { font-size: 24px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: baseline; }
         section + section { margin-top: 26px; }
         .cards { display: grid; gap: 10px; }
-        #tracks { grid-template-columns: 1fr 1fr; } #cars { grid-template-columns: repeat(6, 1fr); }
+        #tracks { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } #cars { grid-template-columns: repeat(6, 1fr); }
         .card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--panel); border: 2px solid var(--line); border-radius: 4px; cursor: pointer; }
         .card:hover { border-color: #7a6048; }
         .card:has(:checked) { border-color: var(--yellow); background: #30241a; }
@@ -76,6 +76,7 @@
         .times { margin-top: 10px; display: grid; grid-template-columns: auto auto; gap: 0 12px; justify-content: start; } .times span { color: #d9ccb6; }
         #map { width: 170px; height: 115px; display: block; margin-left: auto; background: #15100d99; border-radius: 4px; }
         #touch-options { display: none; } .touch #touch-options { display: block; }
+        #fps { font-size: 12px; line-height: 14px; min-height: 14px; margin-top: -8px; margin-bottom: 3px; white-space: nowrap; }
         #hud button { pointer-events: auto; }
         #pause { margin-top: 6px; background: #15100dcc; border: 1px solid #6a503a; border-radius: 4px; padding: 6px 12px; text-shadow: none; }
         #feed { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; } #feed .mine { color: var(--yellow); font-weight: 700; }
@@ -114,7 +115,7 @@
         .touch .bl { top: calc(max(14px, env(safe-area-inset-top)) + 92px); bottom: auto; left: max(12px, env(safe-area-inset-left)); width: 132px; padding: 0 6px 6px; }
         .touch .gauge { margin-top: 4px; font-size: 12px; } .touch .bl .bar { height: 8px; }
         .touch .br { top: max(14px, env(safe-area-inset-top)); bottom: auto; left: 0; right: 0; text-align: center; pointer-events: none; }
-        .touch #speed { font-size: 34px; }
+        .touch #speed { font-size: 34px; } .touch #centre { top: max(21%, 64px); }
         /* on its side there is little height: the arc of buttons lies flatter */
         @media (orientation: landscape) and (max-height: 520px) {
             #stick { width: 42%; height: 62%; }
@@ -135,7 +136,7 @@
 
         @media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } #cars { grid-template-columns: repeat(3, 1fr); } }
         @media (max-width: 480px) { .main { padding-inline: 26px; } .go .sub { display: none; } .go .wrap { justify-content: center; } .box { padding: 18px; } .box h2 { font-size: 42px; } td, th { font-size: 13px; } }
-        @media (max-height: 480px) { #centre { top: 8%; } }
+        @media (max-height: 480px) { #centre { top: 8%; } .touch #centre { top: 58px; } }
     </style>
 </head>
 <body data-state="menu">
@@ -180,7 +181,7 @@
         <div class="tl"><span id="place"></span> <span id="place-of"></span>
             <div class="times"><span>Kör</span><b id="lap"></b><span>Idő</span><b id="time"></b><span>Ez a kör</span><b id="lap-time"></b><span>Legjobb</span><b id="best-lap"></b></div>
         </div>
-        <div class="tr"><canvas id="map" aria-hidden="true"></canvas><b id="left"></b><br /><button id="rescue" type="button" aria-label="Vissza az útra">Útra</button> <button id="pause" type="button">Szünet</button><ul id="feed"></ul></div>
+        <div class="tr"><div id="fps" aria-hidden="true"></div><canvas id="map" aria-hidden="true"></canvas><b id="left"></b><br /><button id="rescue" type="button" aria-label="Vissza az útra">Útra</button> <button id="pause" type="button">Szünet</button><ul id="feed"></ul></div>
         <div id="centre"><div id="big"></div><div id="message" role="status"></div><div id="warn"></div></div>
         <div class="bl">
             <div class="gauge"><span>Életerő</span><b id="hp-num"></b></div><div class="bar"><i id="hp"></i></div>

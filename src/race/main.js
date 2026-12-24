@@ -2,10 +2,12 @@
 import { loadFlora } from '../sprites.js';
 import { CARS, UPGRADES, UPGRADE_COST, GEAR, KIT_SLOTS } from './cars.js';
 import { TRACKS } from './tracks.js';
+import { THEMES } from './themes.js';
 import { buildTrack } from './track.js';
 import { Race } from './sim.js';
 import { RaceView, SKIES, loadCarSprites, loadAsphalt, drawIcon } from './render.js';
 import { TouchDriver } from './assist.js';
+import { makePlants, greenOnly } from './plants.js';
 import { RaceAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,7 +42,7 @@ function radioCards(box, name, options, value, onPick) {
     }));
 }
 function trackMap(def, size = 150) {
-    const T = (def.preview ??= buildTrack(def)), c = el('canvas'), k = 2;
+    const T = (def.preview ??= buildTrack(def, { mapOnly: true })), c = el('canvas'), k = 2;
     c.width = size * k; c.height = size * 0.62 * k;
     paintMap(c.getContext('2d'), T, c.width, c.height, 5 * k * 0.6);
     return c;
@@ -257,7 +259,10 @@ function startRace() {
     const others = CARS.filter((c) => c !== me).sort(() => Math.random() - 0.5).map((car) => ({ car, upgrades: { engine: lvl, guns: lvl, tyres: lvl }, kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 } }));
     others.splice(3, 0, { car: me, upgrades: upsOf(me.id), kit: save.kit, player: true });
     const track = buildTrack(def);
-    if (art.flora) for (const t of track.trees) t.plant = art.flora.pick(t.bare ? 'bare' : 'tree') ?? art.flora.pick('tree');
+    for (const t of track.trees) {
+        const own = art.plants[t.sort];
+        t.plant = own ? own[Math.floor(Math.random() * own.length)] : art.flora?.pick(t.sort ?? (t.bare ? 'bare' : 'tree')) ?? art.flora?.pick('tree');
+    }
     race = new Race(track, others, { laps: save.laps, seed, skill: SKILLS[save.skill].skill });
     view = new RaceView($('view'), race, save.light ?? def.light, art);
     steer = 0; acc = 0; overFor = 0; lastBeep = 9;
@@ -297,7 +302,7 @@ function handleEvents() {
         } else if (e.type === 'lap' && e.rc === me && e.lap < race.laps) say(`${e.lap}. kör: ${clock(e.time)}${e.best ? ', eddig a leggyorsabb' : ''}${e.lap === race.laps - 1 ? '. Utolsó kör!' : ''}`);
         else if (e.type === 'finish' && e.rc !== me) feed(`${e.rc.name} célba ért`);
         else if (e.type === 'pickup' && e.rc === me) say(GEAR[e.what].name, 0.9);
-        else if (e.type === 'splash' && e.rc === me && !me.dead) say('Vízbe estél: −22 életerő', 1.6);
+        else if (e.type === 'splash' && e.rc === me && !me.dead) say(`${THEMES[race.track.def.theme].liquid ?? 'Vízbe'} estél: −22 életerő`, 1.6);
     }
     race.events.length = 0;
 }
@@ -398,14 +403,29 @@ function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000 || 0);
     last = now;
-    if (!race || state === 'paused') return;
+    if (!race || state === 'paused') { meter.at = 0; return; }
     step(dt);
+    measure(now);
+}
+// Frames per second, then the milliseconds a frame spends on physics and on
+// drawing commands. Low fps with small numbers = the GPU is the slow one.
+const meter = { at: 0, n: 0, sim: 0, draw: 0 };
+function measure(now) {
+    if (!meter.at) { Object.assign(meter, { at: now, n: 0, sim: 0, draw: 0 }); return; }
+    meter.n++;
+    if (now - meter.at < 500) return;
+    const { n } = meter, ms = (t) => (t / n).toFixed(1);
+    set('fps', `${Math.round((n * 1000) / (now - meter.at))} fps · fiz ${ms(meter.sim)} · rajz ${ms(meter.draw)} ms`);
+    Object.assign(meter, { at: now, n: 0, sim: 0, draw: 0 });
 }
 function step(dt) {
+    const t0 = performance.now();
     advance(dt);
+    const t1 = performance.now();
     const me = race.player, b = me.car.body, v = Math.hypot(b.vel.x, b.vel.y);
     view.draw(dt, me);
     drawHud(dt);
+    meter.sim += t1 - t0; meter.draw += performance.now() - t1;
     if (state === 'race') audio.set({ speed: me.dead ? 0 : v, throttle: me.dead ? 0 : me.input.throttle, skid: !me.air && me.car.wheels.some((w) => w.skidding) && v > 4, nitro: me.boosting, air: me.air });
     if (race.over && state === 'race' && (overFor += dt) > 2.8) finishRace();
 }
@@ -426,6 +446,8 @@ addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') document
 
 try {
     [art.cars, art.asphalt, art.flora] = await Promise.all([loadCarSprites(CARS), loadAsphalt(), loadFlora().catch(() => null)]);
+    art.plants = makePlants();
+    if (art.flora) art.plants.green = greenOnly(art.flora.byKind.tree ?? []);
     drawMenu();
     show('menu');
     $('loading').remove();

@@ -1,7 +1,7 @@
 # Void Race
 
 A top-down 2D death race in plain JavaScript, with no build step. Six
-different cars race on two circuits with alternative routes, ramps, loose
+different cars race on seven circuits with alternative routes, ramps, loose
 obstacles and dynamic light and shadow. Win by finishing first, or by being
 the last one running. The interface is in Hungarian (*Halálfutam*).
 
@@ -46,7 +46,7 @@ then open <http://localhost:5173>.
 - `src/race/sim.js` – the whole race without any drawing (also runs in Node)
 - `src/race/driver.js` – the opponents
 - `src/race/assist.js` – touch steering and automatic throttle
-- `src/race/tracks.js`, `track.js` – the circuits
+- `src/race/tracks.js`, `track.js`, `themes.js` – the circuits and what stands beside them
 - `src/race/render.js` – the picture, light and shadow
 - `src/race/cars.js` – cars, upgrades and equipment
 - `src/car.js`, `body.js`, `collide.js` – physics
