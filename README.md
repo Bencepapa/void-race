@@ -46,6 +46,7 @@ then open <http://localhost:5173>.
 - `src/race/sim.js` – the whole race without any drawing (also runs in Node)
 - `src/race/driver.js` – the opponents
 - `src/race/campaign.js` – the campaign's stages; `foes.js` – the convoy, its escort and the boss
+- `src/race/scene.js` – the menu's road scene, turntable and rusty plates; the title font is Saira Stencil One (OFL, `concept/fonts`)
 - `src/race/engine.js` – engine sounds and the gearbox (`audio.js` plays them)
 - `src/race/assist.js` – touch steering and automatic throttle
 - `src/race/tracks.js`, `track.js`, `themes.js` – the circuits and what stands beside them

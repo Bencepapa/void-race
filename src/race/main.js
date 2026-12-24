@@ -10,6 +10,7 @@ import { TouchDriver } from './assist.js';
 import { makePlants, greenOnly } from './plants.js';
 import { FOES, HUNTS, CAPTURE_TIME } from './foes.js';
 import { STAGES, newCampaign } from './campaign.js';
+import { MenuScene, Turntable, plateTexture } from './scene.js';
 import { RaceAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,7 +24,7 @@ const clock = (t) => (t == null ? '–:––.––' : `${Math.floor(t / 60)}:$
 const money = (n) => `${n.toLocaleString('hu-HU')} kr`;
 
 // ---------- saved garage ----------
-const save = { credits: 600, car: 'wolf', track: 'docks', light: null, laps: 3, skill: 'normal', kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 }, up: {}, best: {}, muted: false, stick: 'point', mode: 'camp', camp: newCampaign() };
+const save = { credits: 600, car: 'wolf', track: 'docks', light: null, laps: 3, skill: 'normal', kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 }, up: {}, best: {}, muted: false, stick: 'point', mode: 'camp', camp: newCampaign(), still: matchMedia('(prefers-reduced-motion: reduce)').matches };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {}); } catch { /* first visit, or storage is off */ }
 if (!CARS.some((c) => c.id === save.car)) save.car = 'wolf';
 if (!TRACKS.some((t) => t.id === save.track)) save.track = 'docks';
@@ -53,7 +54,7 @@ function radioCards(box, name, options, value, onPick) {
         const label = el('label', 'card'), input = el('input');
         input.type = 'radio'; input.name = name; input.value = o.id; input.checked = o.id === value; input.disabled = !!o.locked;
         if (o.locked) label.classList.add('locked');
-        input.addEventListener('change', () => onPick(o.id));
+        input.addEventListener('change', () => { audio.start(); audio.ui('tick'); onPick(o.id); });
         label.append(input, ...o.content);
         return label;
     }));
@@ -106,16 +107,18 @@ function carPicture(car, scale = 26) {
 
 function drawMenu() {
     const camp = save.mode === 'camp', C = save.camp;
-    $('credits').textContent = money(own().credits);
+    showCredits();
     pills($('mode'), 'mode', [['camp', 'Kampány'], ['free', 'Szabad futam']], save.mode, (v) => { save.mode = v; store(); drawMenu(); });
     $('tracks-title').textContent = camp ? 'Állomások' : 'Pálya';
     $('tracks-note').textContent = camp ? `${Math.min(C.stage, STAGES.length)} / ${STAGES.length} teljesítve` : '';
     $('options').hidden = camp; $('new-campaign').hidden = !camp || !C.stage; $('new-campaign').textContent = 'Új kampány';
+    const stamp = stamped; stamped = -1;
     if (camp) radioCards($('tracks'), 'track', STAGES.map((s, i) => {
         const t = TRACKS.find((x) => x.id === s.track), locked = i > C.stage;
         return { id: String(i), locked, content: [trackMap(t), el('strong', '', `${i + 1}. ${t.name}`), el('span', `sub ${i < C.stage ? 'done' : locked ? '' : 'next'}`, i < C.stage ? 'Teljesítve' : locked ? 'Zárva' : 'Következő')] };
     }), String(plan().stage), (id) => { C.pick = +id; store(); drawOptions(); });
     else radioCards($('tracks'), 'track', TRACKS.filter((t) => t.id !== 'boss' || finished()).map((t) => ({ id: t.id, content: [trackMap(t), el('strong', '', t.name), el('span', 'sub', t.blurb)] })), save.track, (id) => { save.track = id; save.light = null; store(); drawOptions(); });
+    if (camp && stamp >= 0) $('tracks').children[stamp]?.classList.add('stamped');
     radioCards($('cars'), 'car', CARS.map((c) => ({ id: c.id, content: [carPicture(c), el('strong', '', c.name)] })), own().car, (id) => { own().car = id; store(); drawGarage(); });
     drawOptions(); drawGarage(); drawKit();
 }
@@ -126,7 +129,7 @@ function drawOptions() {
     const p = plan(), def = p.def, tanker = def.hunt === 'convoy';
     $('story').textContent = p.story ?? ''; $('story').hidden = !p.story;
     $('laps-row').hidden = !!def.hunt;
-    $('goal').textContent = tanker ? 'Cél: lődd szét a tankert, vagy bénítsd meg, és maradj mellette, amíg a tiéd lesz.' : def.hunt ? 'Cél: győzd le a Vaskirálynőt.' : p.need ? `Cél: legalább ${p.need}. hely, ${p.laps} kör alatt.` : 'Nyersz, ha elsőként érsz célba, vagy ha egyedül maradsz talpon.';
+    $('goal').textContent = tanker ? 'Cél: lődd szét a tankert, vagy bénítsd meg, és maradj mellette, amíg a tiéd lesz.' : def.hunt ? 'Cél: győzd le a Vaskirálynőt.' : p.need ? `${def.name}: legalább ${p.need}. hely kell, ${p.laps} kör alatt.` : 'Nyersz, ha elsőként érsz célba, vagy ha egyedül maradsz talpon.';
     pills($('light'), 'light', Object.entries(SKIES).map(([id, s]) => [id, s.name]), save.light ?? def.light, (v) => { save.light = v; store(); });
     pills($('laps'), 'laps', [[1, '1'], [3, '3'], [5, '5']], save.laps, (v) => { save.laps = +v; store(); });
     pills($('skill'), 'skill', Object.entries(SKILLS).map(([id, s]) => [id, s.name]), save.skill, (v) => { save.skill = v; store(); });
@@ -142,8 +145,24 @@ function drawStickMode() {
     $('stick-about').textContent = STICKS[save.stick][1];
     pills($('stick-mode'), 'stick', Object.entries(STICKS).map(([id, [name]]) => [id, name]), save.stick, (v) => { save.stick = v; $('stick-about').textContent = STICKS[v][1]; store(); });
 }
+// The purse rolls to its new sum.
+let shown = null, roll = 0, stamped = -1;
+function showCredits() {
+    const to = own().credits, from = shown === null || save.still ? to : shown, box = $('credits'), t0 = performance.now(), me = ++roll;
+    box.classList.toggle('gain', to > from);
+    shown = to;
+    const turn = () => {
+        if (me !== roll) return;
+        const k = from === to ? 1 : Math.min(1, (performance.now() - t0) / 700);
+        box.textContent = money(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
+        if (k < 1) setTimeout(turn, 30);
+    };
+    turn();
+}
 function drawGarage() {
     const purse = own(), c = CARS.find((x) => x.id === purse.car) ?? CARS[2], up = upsOf(c.id), lv = (k) => up[k] ?? 0;
+    const was = [...$('stats').querySelectorAll('i')].map((i) => i.style.width);
+    scene?.setCar(c); table?.setCar(c); still();
     $('car-name').textContent = c.name; $('car-about').textContent = c.about;
     const bars = [
         ['Végsebesség', (c.top * (1 + lv('engine') * UPGRADES.engine.per) - 34) / 24, `${Math.round(c.top * (1 + lv('engine') * UPGRADES.engine.per) * 3.6)} km/h`],
@@ -151,9 +170,10 @@ function drawGarage() {
         ['Életerő', (c.hp * (1 + lv('armour') * UPGRADES.armour.per)) / 300, Math.round(c.hp * (1 + lv('armour') * UPGRADES.armour.per))],
         ['Tömeg', c.mass / 3200, `${(c.mass / 1000).toLocaleString('hu-HU')} t`],
     ];
-    $('stats').replaceChildren(...bars.map(([name, v, text]) => {
+    $('stats').replaceChildren(...bars.map(([name, v, text], n) => {
         const row = el('div', 'stat'), bar = el('div', 'bar'), fill = el('i');
-        fill.style.width = `${Math.max(4, Math.min(100, v * 100))}%`;
+        const wide = `${Math.max(4, Math.min(100, v * 100))}%`;
+        fill.style.width = was[n] ?? '4%'; setTimeout(() => (fill.style.width = wide), 30);
         bar.append(fill);
         row.append(el('span', '', name), bar, el('b', '', text ?? ''));
         return row;
@@ -165,7 +185,7 @@ function drawGarage() {
         b.setAttribute('aria-label', cost ? `${u.name} fejlesztése, ${money(cost)}` : `${u.name}: a legmagasabb szinten`);
         b.addEventListener('click', () => {
             purse.credits -= cost; up[k] = level + 1; store();
-            $('credits').textContent = money(purse.credits);
+            showCredits(); audio.start(); audio.ui('weld'); table?.weld();
             drawGarage();
             $('upgrades').children[Object.keys(UPGRADES).indexOf(k)].querySelector('button').focus();
         });
@@ -316,10 +336,36 @@ function show(s) {
     for (const id of ['paused', 'results']) { if (id === s) $(id).showModal(); else if ($(id).open) $(id).close(); }
     $('hud').hidden = s === 'menu';
     if (s === 'race') document.activeElement?.blur(); // so Space doesn't press a button
-    if (s === 'menu') $('start').focus({ preventScroll: true });
+    if (s === 'menu') { $('start').focus({ preventScroll: true }); $('menu').scrollTop = 0; $('menu').classList.remove('enter'); void $('menu').offsetWidth; $('menu').classList.add('enter'); }
     if (s !== 'race') audio.set({ speed: 0, throttle: 0, off: true });
 }
 function pause(on) { if (on) audio.ctx?.suspend(); else audio.ctx?.resume(); held.clear(); letGo(); show(on ? 'paused' : 'race'); }
+// ---------- menu dressing ----------
+let scene = null, table = null, sceneAt = 0;
+// One picture for those who don't want them moving.
+function still() { if (save.still && state === 'menu') { scene && (scene.change = 1); table && (table.drop = 1); setTimeout(() => { scene?.draw(0); table?.draw(0); }); } }
+function dress(now) {
+    const dt = Math.min(0.05, (now - sceneAt) / 1000 || 0);
+    sceneAt = now;
+    if (state !== 'menu' || save.still) return;
+    const seen = (c) => { const r = c.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+    if (seen(scene.canvas)) scene.draw(dt);
+    if (seen(table.canvas)) table.draw(dt);
+}
+function drawMotion() { document.body.classList.toggle('still', save.still); $('motion').textContent = save.still ? 'Mozgás be' : 'Mozgás ki'; }
+$('motion').addEventListener('click', () => { save.still = !save.still; store(); drawMotion(); still(); });
+// Steel shutters slam, `then` happens behind them, and they part again.
+let busy = false;
+function shutter(then) {
+    if (busy) return;
+    audio.start();
+    if (save.still) { then(); return; }
+    const s = $('shutter'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    busy = true;
+    s.showPopover?.(); s.classList.add('busy'); void s.offsetWidth; s.classList.add('shut');
+    wait(310).then(() => { audio.ctx?.resume(); audio.ui('slam'); return wait(110); }).then(then).catch((e) => console.error(e)).then(() => wait(90)).then(() => { s.classList.remove('shut'); return wait(320); })
+        .then(() => { s.classList.remove('busy'); s.hidePopover?.(); busy = false; });
+}
 function quit() { audio.ctx?.resume(); audio.engineOff(); race = view = null; show('menu'); drawMenu(); }
 
 let told = false;
@@ -363,7 +409,7 @@ function finishRace() {
     const sum = lines.reduce((n, [, v]) => n + v, 0);
     purse.credits += sum;
     const fresh = passed && now.stage !== undefined && now.stage === save.camp.stage;
-    if (fresh) { save.camp.stage++; save.camp.pick = Math.min(save.camp.stage, STAGES.length - 1); }
+    if (fresh) { stamped = save.camp.stage; save.camp.stage++; save.camp.pick = Math.min(save.camp.stage, STAGES.length - 1); }
     const id = race.track.def.id, record = myBest !== null && (!save.best[id] || myBest < save.best[id]);
     if (record) save.best[id] = myBest;
     store();
@@ -376,7 +422,7 @@ function finishRace() {
         tr.append(...[i + 1 + '.', r.name, r.dead ? 'Kiesett' : r.finished ? clock(r.finished) : 'Pályán', clock(best), r.kills].map((t) => el('td', '', t)));
         return tr;
     }));
-    $('res-money').replaceChildren(...lines.map(([t, v]) => { const d = el('div'); d.append(el('span', '', t), el('b', '', '+' + money(v))); return d; }));
+    $('res-money').replaceChildren(...lines.map(([t, v], i) => { const d = el('div'); d.style.setProperty('--i', i); d.append(el('span', '', t), el('b', '', '+' + money(v))); return d; }));
     $('res-sum').textContent = `${record ? 'Új pályarekordod: ' + clock(myBest) + '. ' : ''}Összesen: ${money(sum)}. Egyenleg: ${money(purse.credits)}.${now.stage === undefined ? '' : fresh ? (finished() ? ' Végigjátszottad a kampányt! A Vastrón mostantól szabad futamban is elérhető.' : ` Megnyílt: ${TRACKS.find((t) => t.id === STAGES[save.camp.stage].track).name}.`) : passed ? '' : now.need ? ` A továbbjutáshoz legalább ${now.need}. hely kell.` : ' Fejleszd a kocsit, és próbáld újra.'}`;
     $('again').textContent = hunt || now.stage !== undefined ? 'Újra' : 'Új futam'; $('garage').textContent = fresh ? 'Tovább' : 'Garázs';
     $('again').className = fresh ? 'plain' : 'main'; $('garage').className = fresh ? 'main' : 'plain';
@@ -397,7 +443,12 @@ for (const k of ['rocket', 'mine', 'oil']) {
     b.append(icon(k, 20), n);
     padGear[k] = { b, n };
 }
-const set = (id, text) => { const e = $(id); if (e.textContent !== String(text)) e.textContent = text; };
+const set = (id, text) => {
+    const e = $(id);
+    if (e.textContent === String(text)) return;
+    e.textContent = text;
+    if (id === 'big') { e.classList.remove('hit'); void e.offsetWidth; e.classList.add('hit'); } // stamped in anew
+};
 function drawHud(dt) {
     const me = race.player, v = Math.hypot(me.car.body.vel.x, me.car.body.vel.y);
     if (race.hunt) drawHunt(me);
@@ -464,6 +515,7 @@ function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000 || 0);
     last = now;
+    if (scene) dress(now);
     if (!race || state === 'paused') { meter.at = 0; return; }
     step(dt);
     measure(now);
@@ -502,19 +554,19 @@ function earshot(me) {
     });
     return out.sort((x, y) => x.d - y.d).slice(0, 3);
 }
-$('start').addEventListener('click', startRace);
+$('start').addEventListener('click', () => shutter(startRace));
 $('new-campaign').addEventListener('click', (e) => {
     if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Biztos? A pénz és a fejlesztések elvesznek'; return; }
     delete e.target.dataset.sure; save.camp = newCampaign(); store(); drawMenu();
 });
-$('again').addEventListener('click', () => { audio.engineOff(); startRace(); });
-$('garage').addEventListener('click', quit);
+$('again').addEventListener('click', () => shutter(() => { audio.engineOff(); startRace(); }));
+$('garage').addEventListener('click', () => shutter(quit));
 $('resume').addEventListener('click', () => pause(false));
-$('restart').addEventListener('click', () => { audio.ctx?.resume(); audio.engineOff(); startRace(); });
+$('restart').addEventListener('click', () => shutter(() => { audio.ctx?.resume(); audio.engineOff(); startRace(); }));
 // closed with Esc or the back gesture
 $('paused').addEventListener('close', () => { if (state === 'paused') pause(false); });
 $('results').addEventListener('close', () => { if (state === 'results') quit(); });
-$('quit').addEventListener('click', quit);
+$('quit').addEventListener('click', () => shutter(quit));
 $('pause').addEventListener('click', () => pause(true));
 for (const b of document.querySelectorAll('.mute')) { b.textContent = save.muted ? 'Hang be' : 'Hang ki'; b.addEventListener('click', mute); }
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
@@ -524,8 +576,15 @@ try {
     [art.cars, art.asphalt, art.flora] = await Promise.all([loadCarSprites([...CARS, ...Object.values(FOES)]), loadAsphalt(), loadFlora().catch(() => null)]);
     art.plants = makePlants();
     if (art.flora) art.plants.green = greenOnly(art.flora.byKind.tree ?? []);
+    document.documentElement.style.setProperty('--plate', plateTexture());
+    document.querySelector('h1').append(...[...'HALÁLFUTAM'].map((c, i) => { const s = el('span', '', c); s.style.setProperty('--i', i); s.setAttribute('aria-hidden', 'true'); return s; }));
+    document.querySelectorAll('#menu section, #menu details').forEach((x, i) => x.style.setProperty('--n', i + 1));
+    scene = new MenuScene($('scene'), art, CARS); table = new Turntable($('table'), art);
+    addEventListener('resize', still);
+    drawMotion();
     drawMenu();
     show('menu');
+    still();
     $('loading').remove();
     requestAnimationFrame(frame);
 } catch (err) {

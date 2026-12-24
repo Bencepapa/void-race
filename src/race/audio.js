@@ -93,6 +93,13 @@ export class RaceAudio {
     // At most one of a kind per `gap` seconds.
     rare(kind, gap) { const t = this.ctx.currentTime; if (t - (this.last[kind] ?? -9) < gap) return false; this.last[kind] = t; return true; }
 
+    // Menu noises: 'tick' choosing, 'weld' an upgrade, 'slam' the shutters
+    ui(kind) {
+        if (!this.ctx) return;
+        if (kind === 'tick') { this.burst({ freq: 3200, to: 900, type: 'bandpass', dur: 0.05, vol: 0.22 }); this.tone({ freq: 340, to: 190, type: 'triangle', dur: 0.07, vol: 0.14 }); }
+        else if (kind === 'weld') { this.burst({ freq: 5200, to: 2600, type: 'bandpass', dur: 0.45, vol: 0.3 }); this.tone({ freq: 620, to: 540, type: 'triangle', dur: 0.4, vol: 0.12 }); }
+        else { this.burst({ freq: 700, to: 60, dur: 0.4, vol: 0.7 }); this.tone({ freq: 82, to: 40, type: 'sine', dur: 0.35, vol: 0.5 }); this.tone({ freq: 480, to: 430, type: 'triangle', dur: 0.5, vol: 0.07 }); }
+    }
     beep(go) { if (this.ctx) this.tone({ freq: go ? 880 : 440, dur: go ? 0.5 : 0.18, vol: 0.2 }); }
     // `near` 0..1: how loud, by distance; `me`: it's about the player
     event(e, near, me) {
