@@ -8,8 +8,9 @@ import { SpatialGrid } from '../spatial.js';
 import { rng } from '../level.js';
 import { pickWeighted } from '../vehicles.js';
 import { raceConfig, UPGRADES, GEAR, ITEM_MIX } from './cars.js';
-import { DIRT, OFF, WATER, locate } from './track.js';
+import { DIRT, OFF, WATER, locate, loose } from './track.js';
 import { RaceDriver } from './driver.js';
+import { FOES, FoeDriver, CRIPPLED, CAPTURE_TIME } from './foes.js';
 
 const G = 11;               // m/s²: a bit more than real, jumps feel snappier
 const COUNTDOWN = 3.5;
@@ -34,9 +35,14 @@ export function inBox(e, p, m = 0) {
 
 export class Race {
     // entries: [{ car: CARS entry, upgrades, kit, player }], in grid order
-    constructor(track, entries, { laps = 3, seed = 1, skill = 0.9 } = {}) {
+    constructor(track, entries, { laps = 3, seed = 1, skill = 0.9, hunt = null } = {}) {
         this.track = track;
         this.laps = laps;
+        // a hunt: no race, but a target to stop (and an escort in the way)
+        this.hunt = hunt;
+        this.target = null;
+        this.capture = 0; this.barrelT = 5;
+        this.hotAt = hunt ? 3 : GUNS_HOT;
         this.rand = rng(seed);
         this.t = -COUNTDOWN;
         this.step = 0;
@@ -54,6 +60,19 @@ export class Race {
         this.items = track.items.map((p) => ({ ...p, type: pickWeighted(ITEM_MIX, this.rand), wait: 0 }));
         this.racers = entries.map((e, i) => this.makeRacer(e, track.grid[i], skill));
         this.player = this.racers.find((r) => r.isPlayer) ?? null;
+        if (hunt) {
+            this.mercy = 0.3 + (skill - 0.7) * 0.5;
+            const P = this.player;
+            P.hp = P.maxHp = Math.round(P.maxHp * hunt.toughness);
+            const enter = ([kind, s, lat]) => {
+                const q = track.main.at(s, lat);
+                const rc = this.makeRacer({ car: FOES[kind], role: true, slot: { ds: s - hunt.target[1], lat } }, { x: q.x, y: q.y, angle: Math.atan2(q.ty, q.tx), dist: s }, skill);
+                this.racers.push(rc);
+                return rc;
+            };
+            this.target = enter(hunt.target);
+            hunt.foes.forEach(enter);
+        }
     }
 
     makeRacer(e, spot, skill) {
@@ -62,7 +81,7 @@ export class Race {
         car.body.angle = spot.angle;
         const hp = Math.round(e.car.hp * (1 + (up.armour ?? 0) * UPGRADES.armour.per));
         const rc = {
-            def: e.car, name: e.car.name, color: e.car.color, isPlayer: !!e.player, car, base: { ...car.cfg },
+            def: e.car, name: e.car.name, color: e.car.color, isPlayer: !!e.player, foe: !!e.role, slot: e.slot, car, base: { ...car.cfg },
             hp, maxHp: hp, gunMul: 1 + (up.guns ?? 0) * UPGRADES.guns.per, ram: (up.ram ?? 0) * UPGRADES.ram.per,
             ammo: 120 + (kit.ammo ?? 0) * GEAR.ammo.kit, rocket: kit.rocket ?? 0, mine: kit.mine ?? 0, oil: kit.oil ?? 0,
             nitro: Math.min(100, 20 + (kit.nitro ?? 0) * GEAR.nitro.kit), shield: 0,
@@ -71,10 +90,13 @@ export class Race {
             kills: 0, lastHit: null, lastHitT: -99, sunk: 0, input: {}, surf: 1, stuck: 0, lost: 0, rescued: -99, blastT: -99,
         };
         car.racer = rc;
-        rc.ai = new RaceDriver(rc, this, skill * (0.96 + this.rand() * 0.08));
+        if (e.role) { rc.ram = e.car.ram ?? 0; rc.ammo = rc.rocket = rc.mine = rc.oil = 9999; rc.gunMul = 0.8; }
+        rc.ai = new (e.role ? FoeDriver : RaceDriver)(rc, this, skill * (0.96 + this.rand() * 0.08));
         return rc;
     }
 
+    // Escort cars still in the fight
+    get escort() { return this.racers.filter((r) => r.foe && r !== this.target && !r.dead); }
     get alive() { return this.racers.filter((r) => !r.dead); }
     // Finished first, then those still racing by distance, then the wrecks (last to die first).
     ranking() {
@@ -102,6 +124,7 @@ export class Race {
         if (this.step % 4 === 0) {
             this.pickups(dt * 4);
             for (const rc of this.racers) if (!rc.dead) this.progress(rc, dt * 4);
+            if (this.hunt) this.hunting(dt * 4);
             this.standings();
         }
     }
@@ -254,6 +277,8 @@ export class Race {
                 const toUs = sub(at, other.car.body.pos), theirNose = dot(toUs, fromAngle(other.car.body.angle)) > 0.75 * len(toUs);
                 if (theirNose) dmg *= 1 + other.ram * 1.6;
             }
+            if (rc === this.target && !(other && other.isPlayer)) continue; // it shrugs off wrecks
+            if (this.hunt && other) dmg *= Math.min(1.6, Math.max(0.35, other.car.cfg.mass / rc.car.cfg.mass));
             this.hurt(rc, dmg, other, 'ütközés');
         }
         const gone = new Set();
@@ -295,6 +320,7 @@ export class Race {
 
     hurt(rc, dmg, by, how, quiet = false) {
         if (rc.dead || rc.finished || dmg <= 0) return;
+        if (rc.foe && by?.foe) return; // they don't hurt each other
         if (by && by !== rc) { rc.lastHit = by; rc.lastHitT = this.t; }
         if (rc.shield > 0) return;
         if (how === 'robbanás') rc.blastT = this.t;
@@ -305,10 +331,11 @@ export class Race {
         rc.hp = 0;
         rc.dead = this.t + 0.001;
         const killer = by && by !== rc ? by : rc.lastHitT > this.t - 5 ? rc.lastHit : null;
-        if (killer) killer.kills++;
+        if (killer && rc !== this.target) killer.kills++;
         this.emit('kill', { rc, killer, how });
         const p = rc.car.body.pos;
-        this.explode(p.x, p.y, 16, 7, killer ?? rc, rc);
+        if (rc === this.target) { this.explode(p.x, p.y, 10, 13, rc, rc); for (const k of [0.25, 0.5, 0.8]) this.fuses.push({ thing: { kind: 'boom', x: p.x + (this.rand() - 0.5) * 9, y: p.y + (this.rand() - 0.5) * 9 }, at: this.t + k }); }
+        else this.explode(p.x, p.y, 16, 7, killer ?? rc, rc);
     }
 
     explode(x, y, power, radius, by, except = null) {
@@ -341,15 +368,18 @@ export class Race {
         rc.gunWait -= dt; rc.gearWait -= dt;
         rc.firing = false;
         if (rc.finished) return;
-        const hot = this.t > GUNS_HOT;
+        const hot = this.t > this.hotAt;
+        if (input.flame && hot) this.flame(rc, input.aim, dt);
+        rc.flaming = !!input.flame && hot;
         if (input.gun && hot && rc.ammo > 0) {
             rc.firing = true;
             if (rc.gunWait <= 0) {
                 rc.gunWait = 1 / GUN_RATE;
                 rc.ammo--;
                 rc.gunSide *= -1;
-                const from = add(add(b.pos, mul(f, rc.car.halfL + 0.3)), mul(side, rc.gunSide * rc.car.halfW * 0.55));
-                const a = b.angle + (this.rand() - 0.5) * 0.045;
+                const swivel = input.aim !== undefined; // a turret fires from the roof, any way it likes
+                const from = swivel ? add(b.pos, mul(fromAngle(input.aim), 1.6)) : add(add(b.pos, mul(f, rc.car.halfL + 0.3)), mul(side, rc.gunSide * rc.car.halfW * 0.55));
+                const a = (swivel ? input.aim : b.angle) + (this.rand() - 0.5) * (swivel ? 0.09 : 0.045);
                 this.bullets.push({ x: from.x, y: from.y, z: rc.z, vx: Math.cos(a) * BULLET_SPEED + b.vel.x, vy: Math.sin(a) * BULLET_SPEED + b.vel.y, life: BULLET_LIFE, by: rc, dmg: GUN_DAMAGE * rc.gunMul });
                 this.emit('shot', { x: from.x, y: from.y, a, rc });
             }
@@ -357,8 +387,8 @@ export class Race {
         if (rc.gearWait > 0 || !hot) return;
         if (input.rocket && rc.rocket > 0) {
             rc.rocket--; rc.gearWait = 0.45;
-            const p = add(b.pos, mul(f, rc.car.halfL + 0.8)), v = Math.max(18, dot(b.vel, f)) + 8;
-            this.rockets.push({ x: p.x, y: p.y, a: b.angle, v, life: 4.2, by: rc, target: this.lock(rc) });
+            const a = input.aim ?? b.angle, p = add(b.pos, mul(fromAngle(a), rc.car.halfL + 0.8)), v = Math.max(18, dot(b.vel, fromAngle(a))) + 8;
+            this.rockets.push({ x: p.x, y: p.y, a, v, life: 4.2, by: rc, target: rc.foe ? this.player : this.lock(rc) });
             this.emit('rocket', { x: p.x, y: p.y, rc });
         } else if (input.mine && rc.mine > 0) {
             rc.mine--; rc.gearWait = 0.45;
@@ -370,6 +400,15 @@ export class Race {
             const p = sub(b.pos, mul(f, rc.car.halfL + 2.6));
             this.oils.push({ x: p.x, y: p.y, r: 3.1, by: rc, at: this.t, fire: 0, seed: this.rand() * 100 });
             this.emit('drop', { x: p.x, y: p.y, rc, what: 'oil' });
+        }
+    }
+    // Flamethrower: a short jet from the side.
+    flame(rc, a, dt) {
+        const b = rc.car.body, f = fromAngle(a);
+        for (const o of this.racers) {
+            if (o === rc || o.dead || o.foe) continue;
+            const d = sub(o.car.body.pos, b.pos), l = len(d);
+            if (l < 10 && dot(d, f) > l * 0.8) { o.burn = Math.max(o.burn, 0.7); o.burnBy = rc; }
         }
     }
     // Rocket target: the nearest live rival in front of the car.
@@ -390,7 +429,7 @@ export class Race {
         for (const k of this.bullets) {
             k.life -= dt;
             k.x += k.vx * dt; k.y += k.vy * dt;
-            for (const rc of this.racers) if (rc !== k.by && Math.abs(rc.z - k.z) < 1.6 && Math.abs(rc.car.body.pos.x - k.x) < 4 && inBox(rc.car, k, 0.25)) {
+            for (const rc of this.racers) if (rc !== k.by && Math.abs(rc.z - k.z) < 1.6 && !(rc.foe && k.by.foe) && Math.abs(rc.car.body.pos.x - k.x) < rc.car.radius + 1 && inBox(rc.car, k, 0.25)) {
                 k.life = 0;
                 this.hurt(rc, k.dmg, k.by, 'géppuska', true);
                 this.emit('spark', { x: k.x, y: k.y, metal: true, rc });
@@ -417,7 +456,7 @@ export class Race {
                 k.a += Math.max(-ROCKET_TURN * dt, Math.min(ROCKET_TURN * dt, wrapPi(want - k.a)));
             } else if (this.step % 20 === 0) k.target = null;
             k.x += Math.cos(k.a) * k.v * dt; k.y += Math.sin(k.a) * k.v * dt;
-            const hit = this.racers.find((rc) => rc !== k.by && !rc.dead && inBox(rc.car, k, 0.6));
+            const hit = this.racers.find((rc) => rc !== k.by && !rc.dead && !(rc.foe && k.by.foe) && inBox(rc.car, k, 0.6));
             if (hit || k.life <= 0 || this.solidAt(k, 2)) {
                 k.life = 0;
                 this.explode(k.x, k.y, 32, 6, k.by);
@@ -437,7 +476,7 @@ export class Race {
             const age = this.t - m.at;
             if (age < 0.5 || m.fused) continue;
             for (const rc of this.racers) {
-                if (rc.dead || rc.z > 0.6 || (rc === m.by && age < SAFE_GEAR + 1)) continue;
+                if (rc.dead || rc.z > 0.6 || (rc.foe && m.by.foe) || (rc === m.by && age < SAFE_GEAR + 1)) continue;
                 if (Math.hypot(rc.car.body.pos.x - m.x, rc.car.body.pos.y - m.y) < rc.car.radius * 0.8 + 0.5) { this.fuse(m, 0); break; }
             }
         }
@@ -445,7 +484,7 @@ export class Race {
             const age = this.t - o.at;
             if (o.fire > 0) { o.fire -= dt; if (o.fire <= 0) o.at = -999; }
             for (const rc of this.racers) {
-                if (rc.dead || rc.z > 0.3 || (rc === o.by && age < SAFE_GEAR)) continue;
+                if (rc.dead || rc.z > 0.3 || (rc.foe && o.by.foe) || (rc === o.by && age < SAFE_GEAR)) continue;
                 if (Math.hypot(rc.car.body.pos.x - o.x, rc.car.body.pos.y - o.y) > o.r + 0.6) continue;
                 if (rc.slick < 0.4 && len(rc.car.body.vel) > 6) {
                     rc.car.body.angVel += (this.rand() < 0.5 ? -1 : 1) * (1.5 + this.rand());
@@ -461,7 +500,8 @@ export class Race {
         if (!due.length) return;
         this.fuses = this.fuses.filter((f) => f.at > this.t);
         for (const { thing } of due) {
-            if (thing.kind === 'crate') this.smash(thing);
+            if (thing.kind === 'boom') this.explode(thing.x, thing.y, 6, 9, null);
+            else if (thing.kind === 'crate') this.smash(thing);
             else if (thing.kind === 'barrel') {
                 this.clutter = this.clutter.filter((c) => c !== thing);
                 this.explode(thing.body.pos.x, thing.body.pos.y, 24, 6.5, thing.by ?? null);
@@ -476,14 +516,14 @@ export class Race {
         for (const it of this.items) {
             if (it.wait > 0) { it.wait -= dt; if (it.wait <= 0) it.type = pickWeighted(ITEM_MIX, this.rand); continue; }
             for (const rc of this.racers) {
-                if (rc.dead || rc.z > 1.4 || Math.hypot(rc.car.body.pos.x - it.x, rc.car.body.pos.y - it.y) > rc.car.radius + 0.4) continue;
+                if (rc.dead || rc.foe || rc.z > 1.4 || Math.hypot(rc.car.body.pos.x - it.x, rc.car.body.pos.y - it.y) > rc.car.radius + 0.4) continue;
                 const n = GEAR[it.type].pick;
                 if (it.type === 'repair') rc.hp = Math.min(rc.maxHp, rc.hp + n);
                 else if (it.type === 'shield') rc.shield = n;
                 else if (it.type === 'nitro') rc.nitro = Math.min(100, rc.nitro + n);
                 else if (it.type === 'ammo') rc.ammo = Math.min(400, rc.ammo + n);
                 else rc[it.type] = Math.min(6, rc[it.type] + n);
-                it.wait = ITEM_RESPAWN;
+                it.wait = this.hunt ? 9 : ITEM_RESPAWN;
                 this.emit('pickup', { rc, what: it.type, x: it.x, y: it.y });
                 break;
             }
@@ -498,9 +538,10 @@ export class Race {
         else rc.off += dt;
         // heading against the race direction?
         rc.wrong = onTrack && len(rc.car.body.vel) > 5 && dot(rc.car.body.vel, v2(h.q.tx, h.q.ty)) < -4;
-        if (rc.isPlayer && !rc.finished) this.watch(rc, h, dt); else if (rc.off > 4) this.respawn(rc);
+        if (rc.isPlayer && !rc.finished) this.watch(rc, h, dt); else if (rc.off > (rc === this.target ? 8 : 4)) this.respawn(rc);
         const lap = Math.floor(rc.dist / this.track.length);
         if (rc.finished || lap <= rc.lap) return;
+        if (this.hunt) { rc.lap = lap; return; }
         if (lap > 0) {
             const time = this.t - rc.lapStart;
             rc.lapTimes.push(time);
@@ -515,12 +556,39 @@ export class Race {
             this.emit('finish', { rc });
         }
     }
+    // ---------- hunts ----------
+    hunting(dt) {
+        const T = this.target, me = this.player;
+        if (T.dead || this.over || this.t < 0) return;
+        if (T.def.role !== 'tanker') return;
+        const crippled = this.crippled || T.hp < T.maxHp * CRIPPLED; // for good: the mender can't undo it
+        if (crippled && !this.crippled) this.emit('crippled', { rc: T });
+        this.crippled = crippled;
+        // stay right beside it for a while and it's yours
+        const b = T.car.body, d = sub(me.car.body.pos, b.pos), f = fromAngle(b.angle), u = dot(d, f), w = Math.abs(-d.x * f.y + d.y * f.x);
+        const beside = crippled && !me.dead && Math.abs(u) < 8.5 && w < 6.2;
+        this.boarding = beside;
+        this.capture = Math.max(0, Math.min(CAPTURE_TIME, this.capture + (beside ? dt : -dt * 0.7)));
+        // a hurt tanker sheds barrels
+        this.barrelT -= dt;
+        if (T.hp < T.maxHp * 0.7 && this.barrelT <= 0 && this.clutter.length < 90) {
+            this.barrelT = 4;
+            const p = add(b.pos, mul(f, -T.car.halfL - 1.4)), c = loose('barrel', p.x, p.y, this.rand);
+            c.body.vel = add(mul(b.vel, 0.45), mul(v2(-f.y, f.x), (this.rand() - 0.5) * 7)); c.by = T;
+            this.clutter.push(c);
+        }
+    }
     standings() {
         this.ranking().forEach((r, i) => (r.place = i + 1));
         if (this.over || this.t < 0) return;
         const alive = this.alive, me = this.player;
         let why = null;
-        if (me ? me.finished : alive.every((r) => r.finished)) why = 'finish';
+        if (this.hunt) {
+            if (this.target.dead) why = 'destroyed';
+            else if (this.capture >= CAPTURE_TIME) why = 'captured';
+            else if (me.dead) why = 'dead';
+            else if (this.hunt.laps && this.target.lap >= this.hunt.laps) why = 'escaped';
+        } else if (me ? me.finished : alive.every((r) => r.finished)) why = 'finish';
         else if (me?.dead) why = 'dead';
         else if (alive.length === 1 && this.racers.length > 1) why = 'last';
         if (!why) return;

@@ -34,8 +34,9 @@ export async function loadCarSprites(cars) {
     await img.decode();
     const out = { wrecks: cutWrecks(img, doc) };
     for (const c of cars) {
-        const s = doc.sprites.find((x) => x.id === c.sprite), cut = canvasOf(s.w, s.h), g = cut.getContext('2d', { willReadFrequently: true });
-        g.drawImage(img, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
+        const own = c.sprite ? null : tankerPicture(img, doc.sprites.find((x) => x.id === 's95'));
+        const s = own ? { x: 0, y: 0, w: own.width, h: own.height } : doc.sprites.find((x) => x.id === c.sprite), cut = canvasOf(s.w, s.h), g = cut.getContext('2d', { willReadFrequently: true });
+        g.drawImage(own ?? img, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
         const d = g.getImageData(0, 0, s.w, s.h);
         for (let i = 3; i < d.data.length; i += 4) if (d.data[i] < 200) d.data[i] = 0; // soft halo
         g.putImageData(d, 0, 0);
@@ -48,6 +49,25 @@ export async function loadCarSprites(cars) {
         out[c.id] = { live: { image: cut, box, front }, burnt: { image: burnt, box, front } };
     }
     return out;
+}
+// The convoy's tanker: a tractor from the atlas pulling a riveted tank. Front is up.
+function tankerPicture(img, cab) {
+    const W = 128, H = 600, c = canvasOf(W, H), g = c.getContext('2d');
+    g.fillStyle = '#211d1a'; g.fillRect(16, 150, W - 32, H - 156);
+    for (const y of [420, 462, 504, 546]) { g.fillStyle = '#121113'; g.fillRect(0, y, 18, 34); g.fillRect(W - 18, y, 18, 34); }
+    const steel = g.createLinearGradient(6, 0, W - 6, 0);
+    [[0, '#4d463c'], [0.18, '#a89b82'], [0.42, '#efe5cd'], [0.6, '#d2c5a8'], [0.85, '#8c7d64'], [1, '#3e372e']].forEach(([k, v]) => steel.addColorStop(k, v));
+    g.fillStyle = steel; g.strokeStyle = '#2a241d'; g.lineWidth = 3;
+    g.beginPath(); g.roundRect(8, 176, W - 16, H - 184, 30); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(190,52,34,0.85)'; g.fillRect(9.5, 262, W - 19, 26); g.fillRect(9.5, 486, W - 19, 26);
+    g.strokeStyle = 'rgba(50,40,30,0.55)'; g.lineWidth = 2; g.beginPath();
+    for (const y of [230, 318, 388, 456, 540]) { g.moveTo(9, y); g.lineTo(W - 9, y); } g.stroke();
+    g.fillStyle = 'rgba(120,70,35,0.35)'; for (let i = 0; i < 26; i++) { g.beginPath(); g.ellipse(18 + (i * 37) % 92, 190 + (i * 97) % 380, 3 + (i % 4) * 2, 5 + (i % 5) * 3, i, 0, 7); g.fill(); }
+    g.fillStyle = '#4a4238'; g.fillRect(W / 2 - 9, 200, 18, 370); // walkway and hatches
+    g.strokeStyle = '#8f836c'; g.lineWidth = 2; g.beginPath(); for (let y = 206; y < 566; y += 9) { g.moveTo(W / 2 - 8, y); g.lineTo(W / 2 + 8, y); } g.stroke();
+    for (const y of [245, 352, 422, 530]) { g.fillStyle = '#6d6250'; g.beginPath(); g.arc(W / 2, y, 17, 0, 7); g.fill(); g.strokeStyle = '#2a241d'; g.lineWidth = 3; g.stroke(); g.fillStyle = '#b8ab8f'; g.beginPath(); g.arc(W / 2, y, 8, 0, 7); g.fill(); }
+    g.drawImage(img, cab.x, cab.y, cab.w, cab.h, 4, 0, W - 8, 200);
+    return c;
 }
 // Rusty bodies for the scrap heaps, from the same atlas.
 function cutWrecks(img, doc) {
@@ -241,6 +261,7 @@ export class RaceView {
             const nose = { x: b.pos.x + f.x * car.halfL * 0.7, y: b.pos.y + f.y * car.halfL * 0.7 };
             if (hurt > 0.5 && chance(hurt * 26)) this.puff('smoke', nose.x, nose.y, { size: 0.7, v: 1, life: 0.9, grow: 1.6 });
             if ((hurt > 0.78 || rc.burn > 0) && chance(30)) this.puff('fire', nose.x, nose.y, { size: 0.6, v: 2, life: 0.25 });
+            if (rc.flaming) for (let i = 0; i < 3; i++) { const a = rc.turret + (R() - 0.5) * 0.35; this.puff('fire', b.pos.x + Math.cos(a) * 1.8, b.pos.y + Math.sin(a) * 1.8, { size: 0.55, grow: 5, a, v: 20 + R() * 8, life: 0.3, vx: b.vel.x, vy: b.vel.y }); }
             if (rc.boosting) for (const s of [-1, 1]) this.puff('nitro', b.pos.x - f.x * car.halfL - f.y * s * 0.5, b.pos.y - f.y * car.halfL + f.x * s * 0.5, { size: 0.5, a: b.angle + Math.PI, v: 9, life: 0.12, vx: b.vel.x, vy: b.vel.y });
             if (!rc.air && speed > 9 && rc.surf !== 1 && chance(speed * 1.1)) this.puff('dust', b.pos.x - f.x * car.halfL, b.pos.y - f.y * car.halfL, { size: 0.8, v: 1.6, life: 0.8, grow: 2.2 });
             for (const w of car.wheels) {
@@ -411,7 +432,7 @@ export class RaceView {
         ctx.translate(q.x, q.y); ctx.rotate(Math.atan2(q.ty, q.tx));
         for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) { ctx.fillStyle = (i + j) % 2 ? '#16130f' : '#ece5d6'; ctx.fillRect(j * c, -M.width / 2 + i * c, c, c); }
         ctx.restore();
-        for (const g of this.track.grid) {
+        if (!this.race.hunt) for (const g of this.track.grid) {
             ctx.save();
             ctx.translate(g.x, g.y); ctx.rotate(g.angle);
             ctx.strokeStyle = 'rgba(236,229,214,0.7)'; ctx.lineWidth = 0.18;
@@ -526,6 +547,9 @@ export class RaceView {
                 ctx.fillStyle = '#c23a20'; ctx.beginPath(); ctx.arc(0, 0, h * 1.15, 0, 7); ctx.fill();
                 ctx.strokeStyle = '#4c140a'; ctx.lineWidth = 0.12; ctx.stroke();
                 ctx.fillStyle = '#f2b51d'; ctx.beginPath(); ctx.moveTo(0, h * 0.7); ctx.lineTo(h * 0.62, -h * 0.4); ctx.lineTo(-h * 0.62, -h * 0.4); ctx.fill();
+            } else if (c.kind === 'wreck') {
+                ctx.rotate(Math.PI / 2);
+                ctx.drawImage(this.art.cars.wrecks[c.look % this.art.cars.wrecks.length], -c.halfW * 1.08, -c.halfL, c.halfW * 2.16, c.halfL * 2);
             } else if (c.kind === 'tyres') {
                 ctx.lineWidth = h * 0.62; ctx.strokeStyle = '#1b1b1d'; ctx.beginPath(); ctx.arc(0, 0, h * 0.8, 0, 7); ctx.stroke();
                 ctx.lineWidth = 0.08; ctx.strokeStyle = '#4d4d52'; ctx.beginPath(); ctx.arc(0, 0, h * 0.95, 0, 7); ctx.stroke();
@@ -553,20 +577,21 @@ export class RaceView {
         const p = this.up(b.pos.x, b.pos.y, rc.z * 2.4);
         ctx.save();
         ctx.translate(p.x, p.y); ctx.rotate(b.angle); ctx.scale(k, k);
-        if (rc.ram > 0 && !rc.dead) {
+        if (rc.ram > 0 && !rc.dead && !rc.foe) {
             ctx.fillStyle = '#9a958c'; ctx.strokeStyle = '#2a2623'; ctx.lineWidth = 0.06;
             ctx.beginPath();
             for (let i = -2; i <= 2; i++) { const y = (i / 2.4) * w; ctx.moveTo(l - 0.15, y + 0.2); ctx.lineTo(l + 0.55, y); ctx.lineTo(l - 0.15, y - 0.2); }
             ctx.fill(); ctx.stroke();
         }
         drawSprite(ctx, this.art.cars[rc.def.id][rc.dead ? 'burnt' : 'live'], l * 2, w * 2 / 0.92);
+        if (rc.foe && !rc.dead) this.drawGear(rc, l, w);
         if (!rc.dead) {
-            for (const s of [-1, 1]) {
+            if (!rc.foe) for (const s of [-1, 1]) {
                 const y = s * w * 0.55, kick = rc.firing && rc.gunSide === s ? 0.12 : 0;
                 ctx.fillStyle = '#24211f'; ctx.fillRect(l * 0.3, y - 0.2, 0.75, 0.4);
                 ctx.fillStyle = '#4b4743'; ctx.fillRect(l * 0.3 + 0.6 - kick, y - 0.09, l * 0.7 - 0.2, 0.18);
             }
-            if (rc.rocket > 0) {
+            if (rc.rocket > 0 && !rc.foe) {
                 ctx.fillStyle = '#35312c'; ctx.fillRect(-l * 0.35, -0.62, 1.3, 1.24);
                 ctx.fillStyle = '#d9452b';
                 for (let i = 0; i < Math.min(4, rc.rocket); i++) { ctx.beginPath(); ctx.arc(-l * 0.35 + 1.3, -0.44 + i * 0.29, 0.12, 0, 7); ctx.fill(); }
@@ -578,6 +603,39 @@ export class RaceView {
         ctx.restore();
     }
 
+    // What the escort and the boss have bolted on (car frame, front = +x).
+    drawGear(rc, l, w) {
+        const { ctx } = this, gear = rc.def.gear, aim = (rc.turret ?? rc.car.body.angle) - rc.car.body.angle;
+        const spikes = (n, reach, color) => {
+            ctx.fillStyle = color; ctx.strokeStyle = '#1d1916'; ctx.lineWidth = 0.08; ctx.beginPath();
+            for (let i = 0; i < n; i++) { const y = ((i + 0.5) / n * 2 - 1) * w, k = w / n; ctx.moveTo(l - 0.2, y - k); ctx.lineTo(l + reach * (1 - 0.35 * Math.abs(y / w)), y); ctx.lineTo(l - 0.2, y + k); }
+            ctx.fill(); ctx.stroke();
+        };
+        const turret = (x, size, barrels) => {
+            ctx.save(); ctx.translate(x, 0); ctx.rotate(aim);
+            ctx.fillStyle = '#14110f'; for (const y of barrels) ctx.fillRect(0.2, y - 0.1, 1.9 * size, 0.2);
+            ctx.fillStyle = '#4c463e'; ctx.strokeStyle = '#1a1613'; ctx.lineWidth = 0.1; ctx.beginPath(); ctx.arc(0, 0, 0.72 * size, 0, 7); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = rc.color; ctx.fillRect(-0.5 * size, -0.62 * size, 0.24, 1.24 * size); ctx.restore();
+        };
+        if (gear === 'plough') { spikes(4, 1.1, '#b9b2a4'); ctx.fillStyle = '#c8452a'; ctx.fillRect(l - 0.45, -w, 0.3, 2 * w); }
+        else if (gear === 'turret') turret(-0.5, 1, [-0.24, 0.24]);
+        else if (gear === 'rack') {
+            ctx.save(); ctx.translate(-l * 0.4, 0); ctx.rotate(aim); ctx.fillStyle = '#35312c'; ctx.fillRect(-0.9, -0.95, 1.8, 1.9);
+            ctx.fillStyle = '#d9452b'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(0.9, -0.66 + i * 0.44, 0.19, 0, 7); ctx.fill(); } ctx.restore();
+        } else if (gear === 'crates') for (let i = 0; i < 4; i++) { ctx.fillStyle = '#26221f'; ctx.beginPath(); ctx.arc(-l * 0.25 - (i >> 1) * 1.05, i % 2 ? 0.5 : -0.5, 0.45, 0, 7); ctx.fill(); ctx.fillStyle = '#d8342b'; ctx.beginPath(); ctx.arc(-l * 0.25 - (i >> 1) * 1.05, i % 2 ? 0.5 : -0.5, 0.15, 0, 7); ctx.fill(); }
+        else if (gear === 'flame') {
+            ctx.fillStyle = '#b5452f'; ctx.strokeStyle = '#2a1410'; ctx.lineWidth = 0.08; for (const y of [-0.45, 0.45]) { ctx.beginPath(); ctx.roundRect(-l * 0.75, y - 0.36, 1.7, 0.72, 0.3); ctx.fill(); ctx.stroke(); }
+            ctx.save(); ctx.rotate(aim); ctx.fillStyle = '#1a1613'; ctx.fillRect(0, -0.16, 1.7, 0.32); ctx.restore();
+        } else if (gear === 'cross') { ctx.fillStyle = '#efe8d8'; ctx.beginPath(); ctx.arc(l * 0.42, 0, 0.6, 0, 7); ctx.fill(); ctx.fillStyle = '#2fae57'; ctx.fillRect(l * 0.42 - 0.42, -0.14, 0.84, 0.28); ctx.fillRect(l * 0.42 - 0.14, -0.42, 0.28, 0.84); }
+        else if (gear === 'throne') {
+            spikes(6, 1.5, '#d8cfb8');
+            ctx.strokeStyle = '#2a211c'; ctx.lineWidth = 0.34; ctx.strokeRect(-l * 0.92, -w * 0.94, l * 1.5, w * 1.88);
+            ctx.fillStyle = '#7c1f38'; ctx.fillRect(-l * 0.86, -w * 0.5, l * 0.5, w); // banner over the bed
+            ctx.fillStyle = '#e9b93a'; ctx.beginPath(); const x = -l * 0.62; // a crown on it
+            ctx.moveTo(x - 0.45, -0.75); ctx.lineTo(x + 0.55, -0.85); ctx.lineTo(x + 0.05, -0.4); ctx.lineTo(x + 0.75, 0); ctx.lineTo(x + 0.05, 0.4); ctx.lineTo(x + 0.55, 0.85); ctx.lineTo(x - 0.45, 0.75); ctx.fill();
+            turret(l * 0.12, 1.35, [-0.42, 0, 0.42]);
+        }
+    }
     drawParticles(glow) {
         const { ctx } = this;
         for (const p of this.particles) {
@@ -777,6 +835,7 @@ export class RaceView {
             const b = rc.car.body, f = fromAngle(b.angle);
             if (!rc.dead && sky.head) out.push({ x: b.pos.x + f.x * rc.car.halfL * 0.9, y: b.pos.y + f.y * rc.car.halfL * 0.9, r: 44, color: '#fff0cf', a: sky.head, cone: b.angle, shadows: true, self: rc.car });
             if (!rc.dead && (rc.input.throttle < 0 || rc.input.handbrake)) out.push({ x: b.pos.x - f.x * (rc.car.halfL + 0.5), y: b.pos.y - f.y * (rc.car.halfL + 0.5), r: 7, color: '#ff3a24', a: 0.8 });
+            if (rc.flaming) out.push({ x: b.pos.x + Math.cos(rc.turret) * 5, y: b.pos.y + Math.sin(rc.turret) * 5, r: 15, color: '#ff8a35', a: 1 });
             if (rc.boosting) out.push({ x: b.pos.x - f.x * 3.5, y: b.pos.y - f.y * 3.5, r: 13, color: '#4ab8ff', a: 0.9 });
             if (rc.shield > 0) out.push({ x: b.pos.x, y: b.pos.y, r: 9, color: '#7fe9ff', a: 0.7 });
             if ((rc.dead && race.t - rc.dead < 14) || rc.burn > 0) out.push({ x: b.pos.x, y: b.pos.y, r: 17 + Math.sin(t * 19 + rc.dist) * 2, color: '#ff8a35', a: 0.95, shadows: true, self: rc.car });
@@ -901,6 +960,13 @@ export class RaceView {
         for (const l of this.track.lamps) if (l.fire && this.seen(l.x, l.y, 10)) { const p = this.up(l.x, l.y, 9), w = Math.sin(t * 13 + l.seed) * 0.4; halo(p.x + w, p.y, 4.4, '#ff6a22'); halo(p.x + w * 1.6, p.y + 0.5, 2.6, '#ffd27a'); }
         this.drawTrails(racers);
         this.drawParticles(true);
+        const T = race.target;
+        if (T && !T.dead) {
+            const p = T.car.body.pos, f = fromAngle(T.car.body.angle);
+            // the mender's hose, and where to drive to take the crippled tanker
+            for (const rc of racers) if (rc.mending && !rc.dead) { const o = rc.car.body.pos; ctx.strokeStyle = `rgba(83,224,122,${0.45 + 0.3 * Math.sin(t * 14)})`; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(p.x - f.x * T.car.halfL, p.y - f.y * T.car.halfL); ctx.stroke(); }
+            if (race.crippled) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(T.car.body.angle); ctx.fillStyle = `rgba(83,224,122,${race.boarding ? 0.34 : 0.13 + 0.07 * Math.sin(t * 6)})`; for (const s of [-1, 1]) ctx.fillRect(-8, s > 0 ? 1.9 : -5.6, 16, 3.7); ctx.restore(); }
+        }
         ctx.lineCap = 'round';
         ctx.strokeStyle = 'rgba(255,214,130,0.9)'; ctx.lineWidth = 0.16; ctx.beginPath();
         for (const k of race.bullets) { ctx.moveTo(k.x, k.y); ctx.lineTo(k.x - k.vx * 0.022, k.y - k.vy * 0.022); }
@@ -940,8 +1006,18 @@ export class RaceView {
             const [x, y0] = S(rc.car.body.pos), y = y0 - (rc.car.radius * s) / dpr - 8;
             ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x - 21, y, 42, 5);
             ctx.fillStyle = rc.hp / rc.maxHp > 0.35 ? '#e9dfce' : '#ff5a3c'; ctx.fillRect(x - 20, y + 1, 40 * Math.max(0, rc.hp / rc.maxHp), 3);
-            ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3; ctx.strokeText(`${rc.place}. ${rc.name}`, x, y - 4);
-            ctx.fillStyle = '#f3ebdb'; ctx.fillText(`${rc.place}. ${rc.name}`, x, y - 4);
+            const name = rc.foe ? rc.name : `${rc.place}. ${rc.name}`;
+            ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3; ctx.strokeText(name, x, y - 4);
+            ctx.fillStyle = rc.foe ? rc.color : '#f3ebdb'; ctx.fillText(name, x, y - 4);
+        }
+        // the target is out of the picture: which way?
+        const T = race.target;
+        if (T && !T.dead && !this.seen(T.car.body.pos.x, T.car.body.pos.y, 0)) {
+            const p = focus.car.body.pos, q = T.car.body.pos, [x0, y0] = S(p), a = Math.atan2(-(q.y - p.y), q.x - p.x), r = Math.min(innerWidth, innerHeight) * 0.2;
+            const x = x0 + Math.cos(a) * r, y = y0 + Math.sin(a) * r;
+            ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillStyle = '#ffb52e'; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(-7, 9); ctx.lineTo(-3, 0); ctx.lineTo(-7, -9); ctx.closePath(); ctx.stroke(); ctx.fill(); ctx.restore();
+            const m = `${Math.round(Math.hypot(q.x - p.x, q.y - p.y))} m`;
+            ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3; ctx.strokeText(m, x, y + 24); ctx.fillStyle = '#ffb52e'; ctx.fillText(m, x, y + 24);
         }
         const aim = focus.isPlayer && !focus.dead && focus.rocket > 0 ? race.lock(focus) : null;
         const mark = (rc, color, grow) => {

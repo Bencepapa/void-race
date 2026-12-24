@@ -8,24 +8,40 @@ import { Race } from './sim.js';
 import { RaceView, SKIES, loadCarSprites, loadAsphalt, drawIcon } from './render.js';
 import { TouchDriver } from './assist.js';
 import { makePlants, greenOnly } from './plants.js';
+import { FOES, HUNTS, CAPTURE_TIME } from './foes.js';
+import { STAGES, newCampaign } from './campaign.js';
 import { RaceAudio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
 const SAVE_KEY = 'void-race';
 const PRIZES = [1000, 600, 400, 250, 150, 100], KILL_PRIZE = 200, LAP_PRIZE = 200, LAST_PRIZE = 500;
+const HUNT_PRIZE = { destroyed: ['A tanker felrobbant', 1500], captured: ['A tanker a tiéd', 2500], boss: ['A Vaskirálynő bukása', 5000] };
 const SKILLS = { easy: { name: 'Kezdő', skill: 0.72 }, normal: { name: 'Kemény', skill: 0.88 }, hard: { name: 'Halálos', skill: 1.02 } };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const clock = (t) => (t == null ? '–:––.––' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`);
 const money = (n) => `${n.toLocaleString('hu-HU')} kr`;
 
 // ---------- saved garage ----------
-const save = { credits: 600, car: 'wolf', track: 'docks', light: null, laps: 3, skill: 'normal', kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 }, up: {}, best: {}, muted: false, stick: 'point' };
+const save = { credits: 600, car: 'wolf', track: 'docks', light: null, laps: 3, skill: 'normal', kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 }, up: {}, best: {}, muted: false, stick: 'point', mode: 'camp', camp: newCampaign() };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {}); } catch { /* first visit, or storage is off */ }
 if (!CARS.some((c) => c.id === save.car)) save.car = 'wolf';
 if (!TRACKS.some((t) => t.id === save.track)) save.track = 'docks';
 const store = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* not fatal */ } };
-const upsOf = (id) => (save.up[id] ??= {});
+save.camp = { ...newCampaign(), ...save.camp };
+// Whose purse and garage: the campaign has its own.
+const own = () => (save.mode === 'camp' ? save.camp : save);
+const upsOf = (id) => (own().up[id] ??= {});
+const finished = () => save.camp.stage >= STAGES.length;
+// What the Start button would start.
+function plan() {
+    if (save.mode === 'camp') {
+        const i = Math.min(save.camp.pick, save.camp.stage, STAGES.length - 1), s = STAGES[i], def = TRACKS.find((t) => t.id === s.track);
+        return { ...s, stage: i, def, light: def.light };
+    }
+    const def = TRACKS.find((t) => t.id === save.track);
+    return { def, light: save.light ?? def.light, laps: save.laps, skill: SKILLS[save.skill].skill, level: Object.keys(SKILLS).indexOf(save.skill) };
+}
 
 const art = {}, audio = new RaceAudio();
 audio.muted = save.muted;
@@ -35,7 +51,8 @@ let race = null, view = null, state = 'menu', acc = 0, last = 0, overFor = 0, la
 function radioCards(box, name, options, value, onPick) {
     box.replaceChildren(...options.map((o) => {
         const label = el('label', 'card'), input = el('input');
-        input.type = 'radio'; input.name = name; input.value = o.id; input.checked = o.id === value;
+        input.type = 'radio'; input.name = name; input.value = o.id; input.checked = o.id === value; input.disabled = !!o.locked;
+        if (o.locked) label.classList.add('locked');
         input.addEventListener('change', () => onPick(o.id));
         label.append(input, ...o.content);
         return label;
@@ -88,21 +105,33 @@ function carPicture(car, scale = 26) {
 }
 
 function drawMenu() {
-    $('credits').textContent = money(save.credits);
-    radioCards($('tracks'), 'track', TRACKS.map((t) => ({ id: t.id, content: [trackMap(t), el('strong', '', t.name), el('span', 'sub', t.blurb)] })), save.track, (id) => { save.track = id; save.light = null; store(); drawOptions(); });
-    radioCards($('cars'), 'car', CARS.map((c) => ({ id: c.id, content: [carPicture(c), el('strong', '', c.name)] })), save.car, (id) => { save.car = id; store(); drawGarage(); });
+    const camp = save.mode === 'camp', C = save.camp;
+    $('credits').textContent = money(own().credits);
+    pills($('mode'), 'mode', [['camp', 'Kampány'], ['free', 'Szabad futam']], save.mode, (v) => { save.mode = v; store(); drawMenu(); });
+    $('tracks-title').textContent = camp ? 'Állomások' : 'Pálya';
+    $('tracks-note').textContent = camp ? `${Math.min(C.stage, STAGES.length)} / ${STAGES.length} teljesítve` : '';
+    $('options').hidden = camp; $('new-campaign').hidden = !camp || !C.stage; $('new-campaign').textContent = 'Új kampány';
+    if (camp) radioCards($('tracks'), 'track', STAGES.map((s, i) => {
+        const t = TRACKS.find((x) => x.id === s.track), locked = i > C.stage;
+        return { id: String(i), locked, content: [trackMap(t), el('strong', '', `${i + 1}. ${t.name}`), el('span', `sub ${i < C.stage ? 'done' : locked ? '' : 'next'}`, i < C.stage ? 'Teljesítve' : locked ? 'Zárva' : 'Következő')] };
+    }), String(plan().stage), (id) => { C.pick = +id; store(); drawOptions(); });
+    else radioCards($('tracks'), 'track', TRACKS.filter((t) => t.id !== 'boss' || finished()).map((t) => ({ id: t.id, content: [trackMap(t), el('strong', '', t.name), el('span', 'sub', t.blurb)] })), save.track, (id) => { save.track = id; save.light = null; store(); drawOptions(); });
+    radioCards($('cars'), 'car', CARS.map((c) => ({ id: c.id, content: [carPicture(c), el('strong', '', c.name)] })), own().car, (id) => { own().car = id; store(); drawGarage(); });
     drawOptions(); drawGarage(); drawKit();
 }
 function pills(box, name, options, value, onPick) {
     radioCards(box, name, options.map(([id, text]) => ({ id: String(id), content: [el('span', '', text)] })), String(value), onPick);
 }
 function drawOptions() {
-    const def = TRACKS.find((t) => t.id === save.track);
+    const p = plan(), def = p.def, tanker = def.hunt === 'convoy';
+    $('story').textContent = p.story ?? ''; $('story').hidden = !p.story;
+    $('laps-row').hidden = !!def.hunt;
+    $('goal').textContent = tanker ? 'Cél: lődd szét a tankert, vagy bénítsd meg, és maradj mellette, amíg a tiéd lesz.' : def.hunt ? 'Cél: győzd le a Vaskirálynőt.' : p.need ? `Cél: legalább ${p.need}. hely, ${p.laps} kör alatt.` : 'Nyersz, ha elsőként érsz célba, vagy ha egyedül maradsz talpon.';
     pills($('light'), 'light', Object.entries(SKIES).map(([id, s]) => [id, s.name]), save.light ?? def.light, (v) => { save.light = v; store(); });
     pills($('laps'), 'laps', [[1, '1'], [3, '3'], [5, '5']], save.laps, (v) => { save.laps = +v; store(); });
     pills($('skill'), 'skill', Object.entries(SKILLS).map(([id, s]) => [id, s.name]), save.skill, (v) => { save.skill = v; store(); });
     drawStickMode();
-    $('best').textContent = `Legjobb köröd itt: ${clock(save.best[save.track])}`;
+    $('best').textContent = def.hunt ? 'Extrákat csak te vehetsz fel.' : `Legjobb köröd itt: ${clock(save.best[def.id])}`;
 }
 const STICKS = {
     point: ['Amerre tolod', 'A kocsi arra fordul, amerre a kart tolod a képernyőn. Magától gyorsít, és az éles kanyar előtt lassít.'],
@@ -114,7 +143,7 @@ function drawStickMode() {
     pills($('stick-mode'), 'stick', Object.entries(STICKS).map(([id, [name]]) => [id, name]), save.stick, (v) => { save.stick = v; $('stick-about').textContent = STICKS[v][1]; store(); });
 }
 function drawGarage() {
-    const c = CARS.find((x) => x.id === save.car), up = upsOf(c.id), lv = (k) => up[k] ?? 0;
+    const purse = own(), c = CARS.find((x) => x.id === purse.car) ?? CARS[2], up = upsOf(c.id), lv = (k) => up[k] ?? 0;
     $('car-name').textContent = c.name; $('car-about').textContent = c.about;
     const bars = [
         ['Végsebesség', (c.top * (1 + lv('engine') * UPGRADES.engine.per) - 34) / 24, `${Math.round(c.top * (1 + lv('engine') * UPGRADES.engine.per) * 3.6)} km/h`],
@@ -132,11 +161,11 @@ function drawGarage() {
     $('upgrades').replaceChildren(...Object.entries(UPGRADES).map(([k, u]) => {
         const row = el('div', 'up'), text = el('div'), level = lv(k), cost = UPGRADE_COST[level], b = el('button', 'buy', cost ? money(cost) : 'Max');
         text.append(el('strong', '', `${u.name} ${'●'.repeat(level)}${'○'.repeat(3 - level)}`), el('span', 'sub', u.about));
-        b.type = 'button'; b.disabled = !cost || save.credits < cost;
+        b.type = 'button'; b.disabled = !cost || purse.credits < cost;
         b.setAttribute('aria-label', cost ? `${u.name} fejlesztése, ${money(cost)}` : `${u.name}: a legmagasabb szinten`);
         b.addEventListener('click', () => {
-            save.credits -= cost; up[k] = level + 1; store();
-            $('credits').textContent = money(save.credits);
+            purse.credits -= cost; up[k] = level + 1; store();
+            $('credits').textContent = money(purse.credits);
             drawGarage();
             $('upgrades').children[Object.keys(UPGRADES).indexOf(k)].querySelector('button').focus();
         });
@@ -145,10 +174,10 @@ function drawGarage() {
     }));
 }
 function drawKit() {
-    const kinds = Object.keys(GEAR).filter((k) => GEAR[k].kit), used = () => kinds.reduce((n, k) => n + (save.kit[k] ?? 0), 0);
+    const kinds = Object.keys(GEAR).filter((k) => GEAR[k].kit), used = () => kinds.reduce((n, k) => n + (own().kit[k] ?? 0), 0);
     const refresh = () => {
         $('slots').textContent = `${used()} / ${KIT_SLOTS} hely`;
-        for (const k of kinds) { const r = rows[k]; r.n.textContent = save.kit[k] ?? 0; r.less.disabled = !save.kit[k]; r.more.disabled = used() >= KIT_SLOTS; }
+        for (const k of kinds) { const r = rows[k]; r.n.textContent = own().kit[k] ?? 0; r.less.disabled = !own().kit[k]; r.more.disabled = used() >= KIT_SLOTS; }
         store();
     };
     const rows = {};
@@ -156,8 +185,8 @@ function drawKit() {
         const row = el('div', 'kit-row'), less = el('button', 'step', '−'), more = el('button', 'step', '+'), n = el('output');
         less.type = more.type = 'button';
         less.setAttribute('aria-label', `${GEAR[k].name}: kevesebb`); more.setAttribute('aria-label', `${GEAR[k].name}: több`);
-        less.addEventListener('click', () => { save.kit[k]--; refresh(); });
-        more.addEventListener('click', () => { save.kit[k] = (save.kit[k] ?? 0) + 1; refresh(); });
+        less.addEventListener('click', () => { own().kit[k]--; refresh(); });
+        more.addEventListener('click', () => { own().kit[k] = (own().kit[k] ?? 0) + 1; refresh(); });
         row.append(icon(k), el('span', '', GEAR[k].name + (GEAR[k].kit > 1 ? ` +${GEAR[k].kit}` : '')), less, n, more);
         rows[k] = { less, more, n };
         return row;
@@ -253,18 +282,22 @@ function mute() {
 }
 
 // ---------- race ----------
+let now = null; // the plan being raced
 function startRace() {
-    const def = TRACKS.find((t) => t.id === save.track), seed = (Math.random() * 1e9) | 0, me = CARS.find((c) => c.id === save.car);
-    const lvl = save.skill === 'hard' ? 2 : save.skill === 'normal' ? 1 : 0;
+    now = plan();
+    const { def, level: lvl } = now, seed = (Math.random() * 1e9) | 0, me = CARS.find((c) => c.id === own().car) ?? CARS[2], hunt = def.hunt ? HUNTS[def.hunt] : null;
     const others = CARS.filter((c) => c !== me).sort(() => Math.random() - 0.5).map((car) => ({ car, upgrades: { engine: lvl, guns: lvl, tyres: lvl }, kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 } }));
-    others.splice(3, 0, { car: me, upgrades: upsOf(me.id), kit: save.kit, player: true });
+    const mine = { car: me, upgrades: upsOf(me.id), kit: own().kit, player: true };
+    others.splice(3, 0, mine);
     const track = buildTrack(def);
     for (const t of track.trees) {
         const own = art.plants[t.sort];
         t.plant = own ? own[Math.floor(Math.random() * own.length)] : art.flora?.pick(t.sort ?? (t.bare ? 'bare' : 'tree')) ?? art.flora?.pick('tree');
     }
-    race = new Race(track, others, { laps: save.laps, seed, skill: SKILLS[save.skill].skill });
-    view = new RaceView($('view'), race, save.light ?? def.light, art);
+    race = new Race(track, hunt ? [mine] : others, { laps: now.laps ?? 99, seed, skill: now.skill, hunt });
+    view = new RaceView($('view'), race, now.light, art);
+    $('target').hidden = !hunt; $('left').hidden = !!hunt; document.body.toggleAttribute('data-hunt', !!hunt);
+    $('lap-name').textContent = hunt?.laps ? 'Tanker köre' : 'Kör'; told = false;
     steer = 0; acc = 0; overFor = 0; lastBeep = 9;
     held.clear(); letGo(); pilot = new TouchDriver(race, race.player);
     $('feed').replaceChildren(); $('message').textContent = '';
@@ -273,7 +306,7 @@ function startRace() {
     mapAt = paintMap(g, track, map.width, map.height, 7);
     mapBase = g.getImageData(0, 0, map.width, map.height);
     show('race');
-    audio.start(); audio.engineOn();
+    audio.start(); audio.engineOn(me);
 }
 let mapAt = null, mapBase = null;
 function show(s) {
@@ -284,11 +317,12 @@ function show(s) {
     $('hud').hidden = s === 'menu';
     if (s === 'race') document.activeElement?.blur(); // so Space doesn't press a button
     if (s === 'menu') $('start').focus({ preventScroll: true });
-    if (s !== 'race') audio.set({ speed: 0, throttle: 0 });
+    if (s !== 'race') audio.set({ speed: 0, throttle: 0, off: true });
 }
 function pause(on) { if (on) audio.ctx?.suspend(); else audio.ctx?.resume(); held.clear(); letGo(); show(on ? 'paused' : 'race'); }
 function quit() { audio.ctx?.resume(); audio.engineOff(); race = view = null; show('menu'); drawMenu(); }
 
+let told = false;
 const HOW = { géppuska: 'szétlőtte', robbanás: 'felrobbantotta', ütközés: 'összetörte', tűz: 'felgyújtotta', víz: 'a vízbe lökte', esés: 'összetörte' };
 function handleEvents() {
     const me = race.player, p = me.car.body.pos;
@@ -300,6 +334,7 @@ function handleEvents() {
             feed(e.killer ? `${e.killer.name} ${HOW[e.how]}: ${e.rc.name}` : `${e.rc.name} kiesett (${e.how})`, e.killer === me || e.rc === me);
             if (e.killer === me) say(`Kilőtted: ${e.rc.name}`);
         } else if (e.type === 'lap' && e.rc === me && e.lap < race.laps) say(`${e.lap}. kör: ${clock(e.time)}${e.best ? ', eddig a leggyorsabb' : ''}${e.lap === race.laps - 1 ? '. Utolsó kör!' : ''}`);
+        else if (e.type === 'crippled') say('Megbénult! Maradj szorosan mellette, és a tiéd.', 4);
         else if (e.type === 'finish' && e.rc !== me) feed(`${e.rc.name} célba ért`);
         else if (e.type === 'pickup' && e.rc === me) say(GEAR[e.what].name, 0.9);
         else if (e.type === 'splash' && e.rc === me && !me.dead) say(`${THEMES[race.track.def.theme].liquid ?? 'Vízbe'} estél: −22 életerő`, 1.6);
@@ -318,26 +353,33 @@ function say(text, secs = 2.2) { $('message').textContent = text; sayFor = secs;
 function finishRace() {
     const me = race.player, order = race.ranking(), won = !me.dead && order[0] === me, last = race.why === 'last';
     const myBest = me.lapTimes.length ? Math.min(...me.lapTimes) : null, fastest = race.bestLap?.rc === me;
-    const lines = [];
-    if (!me.dead) lines.push([`${me.place}. hely`, PRIZES[me.place - 1]]);
-    if (last && won) lines.push(['Utolsóként talpon', LAST_PRIZE]);
+    const lines = [], hunt = race.hunt, T = race.target, boss = T?.def.role === 'boss', purse = own();
+    const got = hunt && (race.why === 'destroyed' || race.why === 'captured'), passed = hunt ? got : !me.dead && (last || me.place <= (now.need ?? 1));
+    if (got) lines.push(HUNT_PRIZE[boss ? 'boss' : race.why]);
+    if (!me.dead && !hunt) lines.push([`${me.place}. hely`, PRIZES[me.place - 1]]);
+    if (last && won && !hunt) lines.push(['Utolsóként talpon', LAST_PRIZE]);
     if (me.kills) lines.push([`Kilövések: ${me.kills}`, me.kills * KILL_PRIZE]);
     if (fastest) lines.push(['Leggyorsabb kör', LAP_PRIZE]);
     const sum = lines.reduce((n, [, v]) => n + v, 0);
-    save.credits += sum;
+    purse.credits += sum;
+    const fresh = passed && now.stage !== undefined && now.stage === save.camp.stage;
+    if (fresh) { save.camp.stage++; save.camp.pick = Math.min(save.camp.stage, STAGES.length - 1); }
     const id = race.track.def.id, record = myBest !== null && (!save.best[id] || myBest < save.best[id]);
     if (record) save.best[id] = myBest;
     store();
-    $('res-title').textContent = me.dead ? 'Kiestél' : won ? 'Győzelem' : `${me.place}. hely`;
-    $('res-sub').textContent = me.dead ? 'A roncsod a pályán maradt.' : won ? (last ? 'Senki más nem maradt talpon.' : 'Te értél be elsőként.') : 'Volt, aki gyorsabb volt nálad.';
-    $('res-title').className = me.dead ? 'bad' : won ? 'good' : '';
+    $('res-title').textContent = hunt ? (got ? (boss ? 'Legyőzted!' : race.why === 'captured' ? 'A tiéd!' : 'Felrobbant!') : me.dead ? 'Kiestél' : 'Meglógott') : me.dead ? 'Kiestél' : won ? 'Győzelem' : `${me.place}. hely`;
+    $('res-sub').textContent = hunt ? (got ? (boss ? 'A Vaskirálynő trónja üres. Az országút mostantól a tiéd.' : race.why === 'captured' ? 'Teli tankkal gurulsz haza.' : 'Az üzemanyag odalett, de a királynőé is.') : me.dead ? (boss ? 'A Vaskirálynő tovább uralkodik.' : 'A konvoj továbbhajtott a roncsod mellett.') : 'A tanker elérte a bázist.') : me.dead ? 'A roncsod a pályán maradt.' : won ? (last ? 'Senki más nem maradt talpon.' : 'Te értél be elsőként.') : 'Volt, aki gyorsabb volt nálad.';
+    $('res-title').className = me.dead || (hunt && !got) ? 'bad' : won || got ? 'good' : '';
+    $('res-table').parentElement.hidden = !!hunt;
     $('res-table').replaceChildren(...order.map((r, i) => {
         const tr = el('tr', r === me ? 'me' : ''), best = r.lapTimes.length ? Math.min(...r.lapTimes) : null;
         tr.append(...[i + 1 + '.', r.name, r.dead ? 'Kiesett' : r.finished ? clock(r.finished) : 'Pályán', clock(best), r.kills].map((t) => el('td', '', t)));
         return tr;
     }));
     $('res-money').replaceChildren(...lines.map(([t, v]) => { const d = el('div'); d.append(el('span', '', t), el('b', '', '+' + money(v))); return d; }));
-    $('res-sum').textContent = `${record ? 'Új pályarekordod: ' + clock(myBest) + '. ' : ''}Összesen: ${money(sum)}. Egyenleg: ${money(save.credits)}.`;
+    $('res-sum').textContent = `${record ? 'Új pályarekordod: ' + clock(myBest) + '. ' : ''}Összesen: ${money(sum)}. Egyenleg: ${money(purse.credits)}.${now.stage === undefined ? '' : fresh ? (finished() ? ' Végigjátszottad a kampányt! A Vastrón mostantól szabad futamban is elérhető.' : ` Megnyílt: ${TRACKS.find((t) => t.id === STAGES[save.camp.stage].track).name}.`) : passed ? '' : now.need ? ` A továbbjutáshoz legalább ${now.need}. hely kell.` : ' Fejleszd a kocsit, és próbáld újra.'}`;
+    $('again').textContent = hunt || now.stage !== undefined ? 'Újra' : 'Új futam'; $('garage').textContent = fresh ? 'Tovább' : 'Garázs';
+    $('again').className = fresh ? 'plain' : 'main'; $('garage').className = fresh ? 'main' : 'plain';
     show('results');
 }
 
@@ -358,8 +400,11 @@ for (const k of ['rocket', 'mine', 'oil']) {
 const set = (id, text) => { const e = $(id); if (e.textContent !== String(text)) e.textContent = text; };
 function drawHud(dt) {
     const me = race.player, v = Math.hypot(me.car.body.vel.x, me.car.body.vel.y);
-    set('place', `${me.place || '–'}.`); set('place-of', `/ ${race.racers.length}`);
-    set('lap', `${Math.min(race.laps, Math.max(1, me.lap + 1))}/${race.laps}`);
+    if (race.hunt) drawHunt(me);
+    else {
+        set('place', `${me.place || '–'}.`); set('place-of', `/ ${race.racers.length}`);
+        set('lap', `${Math.min(race.laps, Math.max(1, me.lap + 1))}/${race.laps}`);
+    }
     set('time', clock(Math.max(0, me.finished ?? race.t)));
     set('lap-time', clock(Math.max(0, race.t - me.lapStart)));
     set('best-lap', clock(me.lapTimes.length ? Math.min(...me.lapTimes) : null));
@@ -367,7 +412,12 @@ function drawHud(dt) {
     set('speed', Math.round(v * 3.6)); set('ammo', me.ammo); set('hp-num', Math.ceil(me.hp));
     $('hp').style.width = `${(me.hp / me.maxHp) * 100}%`; $('hp').className = me.hp / me.maxHp < 0.35 ? 'low' : '';
     $('nitro').style.width = `${me.nitro}%`;
-    for (const k in padGear) { const n = me[k]; if (padGear[k].n.textContent !== String(n)) padGear[k].n.textContent = n; padGear[k].b.classList.toggle('none', !n); }
+    const hot = race.t > race.hotAt;
+    set('gun-note', hot ? me.ammo : `${Math.ceil(race.hotAt - Math.max(0, race.t))} mp`);
+    $('gun-note').className = hot && me.ammo < 25 ? 'low' : '';
+    const gun = buttons.get('gun'), idle = !hot || !me.ammo;
+    if (gun.classList.contains('none') !== idle) { gun.classList.toggle('none', idle); gun.setAttribute('aria-disabled', idle); }
+    for (const k in padGear) { const n = me[k]; if (padGear[k].n.textContent !== String(n)) padGear[k].n.textContent = n; padGear[k].b.classList.toggle('none', !n || !hot); }
     padNitro.classList.toggle('none', me.nitro <= 0);
     for (const k in hudGear) { const n = me[k]; if (hudGear[k].n.textContent !== String(n)) hudGear[k].n.textContent = n; hudGear[k].d.classList.toggle('none', !n); }
     // countdown and messages
@@ -378,7 +428,7 @@ function drawHud(dt) {
         lastBeep = n;
     } else {
         if (lastBeep !== 0) { lastBeep = 0; audio.beep(true); }
-        set('big', race.t < 0.9 ? 'RAJT!' : me.dead ? 'KIESTÉL' : me.finished ? 'CÉL!' : race.over && race.why === 'last' ? 'EGYEDÜL MARADTÁL' : '');
+        set('big', race.t < 0.9 ? 'RAJT!' : me.dead ? 'KIESTÉL' : race.why === 'captured' ? 'ELFOGLALTAD!' : race.why === 'destroyed' ? 'MEGVAN!' : race.why === 'escaped' ? 'MEGLÓGOTT' : me.finished ? 'CÉL!' : race.over && race.why === 'last' ? 'EGYEDÜL MARADTÁL' : '');
     }
     if (sayFor > 0) { sayFor -= dt; if (sayFor <= 0) $('message').textContent = ''; }
     const hunted = race.rockets.some((k) => k.target === me);
@@ -393,6 +443,17 @@ function drawHud(dt) {
     }
 }
 
+// Hunts: how many guards are left, and how the target is doing.
+function drawHunt(me) {
+    const T = race.target, left = race.escort.length, bar = race.capture > 0 ? race.capture / CAPTURE_TIME : T.hp / T.maxHp;
+    set('place', left); set('place-of', 'kísérő');
+    set('lap', race.hunt.laps ? `${Math.min(race.hunt.laps, Math.max(1, T.lap + 1))}/${race.hunt.laps}` : Math.max(1, me.lap + 1));
+    set('target-name', T.name);
+    set('target-note', race.capture > 0 ? `elfoglalás: ${Math.round(bar * 100)}%` : race.crippled ? 'megbénult' : '');
+    $('target-hp').style.width = `${bar * 100}%`;
+    $('target').classList.toggle('take', race.capture > 0);
+    if (!told && race.t > 1) { told = true; say(document.body.classList.contains('touch') ? 'Kar előre: teljes gáz. Hátra: lassítasz. Elengedve tartod a tempót.' : T.def.role === 'boss' ? 'Győzd le a Vaskirálynőt!' : 'A Szerelő javítja a tankert: őt lődd ki először!', 5); }
+}
 function advance(dt) {
     acc = Math.min(acc + dt, 0.1);
     while (acc >= DT) { race.tick(DT, race.player.ai && state === 'race' && !autopilot ? readInput(DT) : null); acc -= DT; }
@@ -426,11 +487,26 @@ function step(dt) {
     view.draw(dt, me);
     drawHud(dt);
     meter.sim += t1 - t0; meter.draw += performance.now() - t1;
-    if (state === 'race') audio.set({ speed: me.dead ? 0 : v, throttle: me.dead ? 0 : me.input.throttle, skid: !me.air && me.car.wheels.some((w) => w.skidding) && v > 4, nitro: me.boosting, air: me.air });
+    if (state === 'race') audio.set({ speed: me.dead ? 0 : v, throttle: me.dead ? 0 : me.input.throttle, skid: !me.air && me.car.wheels.some((w) => w.skidding) && v > 4, nitro: me.boosting, air: me.air, off: !!me.dead, dt, others: earshot(me) });
     if (race.over && state === 'race' && (overFor += dt) > 2.8) finishRace();
 }
 
+// The three loudest engines round us, for the audio.
+function earshot(me) {
+    const a = me.car.body, out = [];
+    race.racers.forEach((rc, id) => {
+        if (rc === me || rc.dead) return;
+        const b = rc.car.body, dx = b.pos.x - a.pos.x, dy = b.pos.y - a.pos.y, d = Math.hypot(dx, dy) || 1;
+        if (d > 60) return;
+        out.push({ id, d, speed: Math.hypot(b.vel.x, b.vel.y), top: rc.def.top, heavy: rc.def.mass > 2600, near: (1 - d / 60) ** 1.6, pan: Math.max(-0.8, Math.min(0.8, dx / 28)), closing: -((b.vel.x - a.vel.x) * dx + (b.vel.y - a.vel.y) * dy) / d });
+    });
+    return out.sort((x, y) => x.d - y.d).slice(0, 3);
+}
 $('start').addEventListener('click', startRace);
+$('new-campaign').addEventListener('click', (e) => {
+    if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Biztos? A pénz és a fejlesztések elvesznek'; return; }
+    delete e.target.dataset.sure; save.camp = newCampaign(); store(); drawMenu();
+});
 $('again').addEventListener('click', () => { audio.engineOff(); startRace(); });
 $('garage').addEventListener('click', quit);
 $('resume').addEventListener('click', () => pause(false));
@@ -445,7 +521,7 @@ if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch'
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') document.body.classList.add('touch'); });
 
 try {
-    [art.cars, art.asphalt, art.flora] = await Promise.all([loadCarSprites(CARS), loadAsphalt(), loadFlora().catch(() => null)]);
+    [art.cars, art.asphalt, art.flora] = await Promise.all([loadCarSprites([...CARS, ...Object.values(FOES)]), loadAsphalt(), loadFlora().catch(() => null)]);
     art.plants = makePlants();
     if (art.flora) art.plants.green = greenOnly(art.flora.byKind.tree ?? []);
     drawMenu();

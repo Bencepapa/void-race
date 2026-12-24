@@ -1,3 +1,5 @@
+import { EngineVoice, Gearbox, engineOf } from './engine.js';
+
 // All sounds are synthesised with Web Audio: no files to load.
 export class RaceAudio {
     constructor() { this.ctx = null; this.muted = false; this.last = {}; }
@@ -16,41 +18,61 @@ export class RaceAudio {
     }
     setMuted(m) { this.muted = m; if (this.out) this.out.gain.value = m ? 0 : 0.6; }
 
-    // The player's engine, tyres and nitro run all the time; set() moves them.
-    engineOn() {
+    // The player's engine, tyres, wind and nitro run all the time, and so do the
+    // engines of the few cars nearest to us; set() moves them.
+    engineOn(def) {
         if (!this.ctx || this.eng) return;
-        const c = this.ctx, g = c.createGain(), f = c.createBiquadFilter();
-        g.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 500;
-        const osc = [['sawtooth', 1], ['square', 0.5], ['sawtooth', 1.01]].map(([type, k]) => { const o = c.createOscillator(); o.type = type; o.frequency.value = 50 * k; o.connect(f); o.start(); return { o, k }; });
-        f.connect(g).connect(this.out);
+        const c = this.ctx;
         const loop = (freq, q) => {
             const s = c.createBufferSource(), bp = c.createBiquadFilter(), gg = c.createGain();
             s.buffer = this.noise; s.loop = true; bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q; gg.gain.value = 0;
             s.connect(bp).connect(gg).connect(this.out); s.start();
-            return { s, g: gg };
+            return { s, g: gg, f: bp };
         };
-        this.eng = { g, f, osc, skid: loop(1500, 5), jet: loop(700, 0.8), wind: loop(1100, 0.4) };
+        const e = engineOf(def);
+        this.eng = {
+            box: new Gearbox(e, def.top), me: new EngineVoice(c, this.out, e), load: 0,
+            others: [1450, 1450, 3000].map((mass) => ({ who: null, v: new EngineVoice(c, this.out, engineOf({ mass }), { rungs: [1700, 3800] }) })),
+            skid: loop(1500, 5), jet: loop(700, 0.8), wind: loop(1100, 0.4), intake: loop(420, 1.4),
+        };
     }
     engineOff() {
         const e = this.eng;
         if (!e) return;
-        for (const { o } of e.osc) o.stop();
-        e.skid.s.stop(); e.jet.s.stop(); e.wind.s.stop();
+        e.me.stop(); for (const o of e.others) o.v.stop();
+        for (const k of ['skid', 'jet', 'wind', 'intake']) e[k].s.stop();
         this.eng = null;
     }
-    set({ speed, throttle, skid, nitro, air }) {
+    // others: [{ id, speed, top, heavy, near 0..1, pan -1..1, closing m/s }], nearest first
+    set({ speed, throttle, skid, nitro, air, others = [], dt = 1 / 60, off = false }) {
         const e = this.eng;
         if (!e) return;
-        const t = this.ctx.currentTime, gears = [0, 9, 17, 26, 36, 70];
-        let k = 1;
-        while (speed > gears[k]) k++;
-        const rev = (speed - gears[k - 1]) / (gears[k] - gears[k - 1]), hz = 44 + 20 * (k > 1 ? 1 : 0) + rev * 62 + (air ? 30 : 0);
-        for (const { o, k: m } of e.osc) o.frequency.setTargetAtTime(hz * m, t, 0.05);
-        e.f.frequency.setTargetAtTime(350 + rev * 500 + (throttle > 0 ? 700 : 0), t, 0.08);
-        e.g.gain.setTargetAtTime(throttle > 0 ? 0.13 : 0.075, t, 0.08);
+        const t = this.ctx.currentTime, box = e.box, rpm = box.update(dt, speed, throttle, air, nitro), rev = rpm / box.e.red;
+        const want = off || box.cut > 0 ? 0 : Math.max(0, throttle);
+        e.load += (want - e.load) * (1 - Math.exp(-dt * (want > e.load ? 14 : 9)));
+        e.me.set(rpm, e.load, off ? 0 : 0.42);
+        if (box.shifted) this.burst({ freq: 240, to: 70, dur: 0.09, vol: 0.22 });
+        // lifting off at high revs: pops in the exhaust
+        if (!off && want < 0.1 && rev > 0.55 && Math.random() < dt * 9) this.burst({ freq: 900, to: 160, dur: 0.05, vol: 0.05 + Math.random() * 0.13 });
+        e.intake.f.frequency.setTargetAtTime(260 + rev * 900, t, 0.05);
+        e.intake.g.gain.setTargetAtTime(off ? 0 : e.load * rev * 0.09, t, 0.06);
         e.skid.g.gain.setTargetAtTime(skid ? 0.16 : 0, t, 0.05);
         e.wind.g.gain.setTargetAtTime(Math.min(1.3, speed / 45) ** 2.5 * 0.11, t, 0.15);
         e.jet.g.gain.setTargetAtTime(nitro ? 0.3 : 0, t, 0.05);
+        // rivals: a voice stays with its car while that is among the nearest
+        const free = [];
+        for (const o of e.others) { const c = others.find((x) => x.id === o.who); if (c) { o.now = c; c.taken = true; } else { o.now = null; free.push(o); } }
+        for (const c of others) {
+            if (c.taken || !free.length) continue;
+            const k = Math.max(0, free.findIndex((o) => (o.v.e.red < 5000) === c.heavy)), o = free.splice(k, 1)[0];
+            o.who = c.id; o.now = c;
+        }
+        for (const o of e.others) {
+            const c = o.now, r = o.v.e;
+            if (!c) { o.who = null; o.v.gain.gain.setTargetAtTime(0, t, 0.08); continue; }
+            const g = (c.speed / c.top) * 3.4 % 1, k = c.speed / c.top; // rough gears
+            o.v.set(r.idle + (r.red - r.idle) * Math.min(1, 0.35 + g * 0.3 + k * 0.3), 0.75, 0.3 * c.near, c.pan, 343 / (343 - Math.max(-60, Math.min(60, c.closing))));
+        }
     }
 
     burst({ freq = 800, to = freq, type = 'lowpass', dur = 0.2, vol = 0.3, q = 1 }) {
@@ -86,6 +108,8 @@ export class RaceAudio {
             case 'splash': this.burst({ freq: 1600, to: 260, dur: 0.6, vol: 0.55 * near }); break;
             case 'land': this.tone({ freq: 90, to: 40, type: 'sine', dur: 0.18, vol: 0.5 * near }); break;
             case 'drop': this.tone({ freq: 320, to: 160, type: 'triangle', dur: 0.12, vol: 0.25 * near }); break;
+            case 'horn': this.tone({ freq: 233, dur: 0.5, vol: 0.13 * near }); this.tone({ freq: 294, dur: 0.5, vol: 0.11 * near }); break;
+            case 'crippled': this.burst({ freq: 2400, to: 700, type: 'bandpass', dur: 0.9, vol: 0.4 }); break;
             case 'pickup': if (me) { this.tone({ freq: 620, dur: 0.07, vol: 0.12 }); this.tone({ freq: 930, dur: 0.12, vol: 0.12, delay: 0.07 }); } break;
             case 'lap': if (me) { this.tone({ freq: 523, dur: 0.1, vol: 0.14 }); this.tone({ freq: 784, dur: 0.2, vol: 0.14, delay: 0.1 }); } break;
         }

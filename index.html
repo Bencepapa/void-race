@@ -34,6 +34,9 @@
         section h2 { font-size: 24px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: baseline; }
         section + section { margin-top: 26px; }
         .cards { display: grid; gap: 10px; }
+        #mode { margin-bottom: 20px; } #mode .card { font: 700 20px/1.2 var(--head); }
+        #story { margin: 0 0 12px; } #new-campaign { margin-top: 14px; }
+        .card.locked { opacity: .45; cursor: default; } .card.locked:hover { border-color: var(--line); } .card.locked input { cursor: default; } .card .done { color: #7fc24a; } .card .next { color: var(--yellow); }
         #tracks { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } #cars { grid-template-columns: repeat(6, 1fr); }
         .card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--panel); border: 2px solid var(--line); border-radius: 4px; cursor: pointer; }
         .card:hover { border-color: #7a6048; }
@@ -85,6 +88,9 @@
         #speed { font: 700 64px/.9 var(--head); }
         #gear { display: flex; gap: 8px; justify-content: end; margin-bottom: 8px; }
         .gear { background: #15100dcc; border: 1px solid #6a503a; border-radius: 4px; padding: 6px 8px; display: grid; grid-template-columns: auto auto; gap: 2px 6px; align-items: center; } .gear kbd { grid-column: 1 / -1; text-align: center; } .gear b { font-size: 18px; } .gear.none { opacity: .4; }
+        #target { position: absolute; left: 50%; transform: translateX(-50%); top: 16px; width: min(320px, 44vw); text-align: center; } #target .bar { height: 12px; margin-top: 3px; } #target-hp { background: var(--red); } #target.take #target-hp { background: #53e07a; }
+        .touch #target { top: 56px; width: min(260px, 34vw); font-size: 13px; } .touch #target .bar { height: 9px; }
+        @media (orientation: portrait) { .touch #target { top: 212px; width: 62vw; } }
         #centre { position: absolute; left: 0; right: 0; top: 21%; text-align: center; }
         #big { font: 700 clamp(52px, 11vw, 120px)/1 var(--head); min-height: 1em; }
         #message { font: 700 24px/1.3 var(--head); min-height: 1.3em; } #warn { font: 700 26px/1.3 var(--head); color: #ff6a50; }
@@ -98,7 +104,8 @@
         #knob { position: absolute; inset: 33px; border-radius: 50%; background: #f1e8d8aa; } #base.on #knob { background: var(--yellow); }
         #touch button { position: absolute; right: calc(var(--x) + var(--r)); bottom: calc(var(--y) + var(--b)); width: var(--d); height: var(--d); border-radius: 50%; background: #15100d80; border: 2px solid #f1e8d866; font: 700 14px/1 var(--head); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; padding: 0; display: grid; place-content: center; justify-items: center; gap: 1px; }
         #touch button::before { content: ""; position: absolute; inset: -5px; border-radius: 50%; } /* a little more to hit */
-        #touch button.on { background: var(--red); } #touch button.none { opacity: .35; } #touch .icon { pointer-events: none; }
+        #touch button.on { background: var(--red); } #touch button.none { opacity: .35; background: #15100d80; }
+        #gun-note { font-size: 15px; } #gun-note.low { color: #ffb52e; } .touch #ammo-row { display: none; } #touch .icon { pointer-events: none; }
         #touch [data-act="gun"] { --d: 92px; --x: 14px; --y: 16px; font-size: 22px; border-color: #e0402fcc; }
         #touch [data-act="down"] { --d: 66px; --x: 118px; --y: 12px; }
         #touch [data-act="nitro"] { --d: 66px; --x: 98px; --y: 88px; border-color: #35c8ffaa; }
@@ -137,6 +144,9 @@
         @media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } #cars { grid-template-columns: repeat(3, 1fr); } }
         @media (max-width: 480px) { .main { padding-inline: 26px; } .go .sub { display: none; } .go .wrap { justify-content: center; } .box { padding: 18px; } .box h2 { font-size: 42px; } td, th { font-size: 13px; } }
         @media (max-height: 480px) { #centre { top: 8%; } .touch #centre { top: 58px; } }
+        .touch #big { min-height: 0; } .touch #message { font-size: 17px; } .touch #warn { font-size: 19px; }
+        [data-hunt] #centre { top: max(21%, 74px); } .touch[data-hunt] #centre { top: 92px; }
+        @media (orientation: portrait) { .touch[data-hunt] #centre { top: 258px; } }
     </style>
 </head>
 <body data-state="menu">
@@ -145,12 +155,14 @@
     <main id="menu" hidden>
         <div class="wrap">
             <header><h1>Halálfutam</h1><div id="credits"></div></header>
+            <div id="mode" class="pills" role="radiogroup" aria-label="Játékmód"></div>
             <div class="cols">
                 <div>
-                    <section><h2>Pálya</h2><div id="tracks" class="cards" role="radiogroup" aria-label="Pálya"></div>
-                        <div class="row"><span>Napszak</span><div id="light" class="pills" role="radiogroup" aria-label="Napszak"></div></div>
-                        <div class="row"><span>Körök</span><div id="laps" class="pills" role="radiogroup" aria-label="Körök száma"></div></div>
-                        <div class="row"><span>Ellenfelek</span><div id="skill" class="pills" role="radiogroup" aria-label="Ellenfelek ereje"></div></div>
+                    <section><h2><span id="tracks-title">Pálya</span> <span class="sub" id="tracks-note"></span></h2><p id="story"></p><div id="tracks" class="cards" role="radiogroup" aria-label="Pálya"></div>
+                        <div id="options"><div class="row"><span>Napszak</span><div id="light" class="pills" role="radiogroup" aria-label="Napszak"></div></div>
+                        <div class="row" id="laps-row"><span>Körök</span><div id="laps" class="pills" role="radiogroup" aria-label="Körök száma"></div></div>
+                        <div class="row"><span>Ellenfelek</span><div id="skill" class="pills" role="radiogroup" aria-label="Ellenfelek ereje"></div></div></div>
+                        <button id="new-campaign" class="plain" type="button">Új kampány</button>
                     </section>
                     <section><h2>Kocsi</h2><div id="cars" class="cards" role="radiogroup" aria-label="Kocsi"></div></section>
                     <section id="touch-options"><h2>Érintős irányítás</h2><div id="stick-mode" class="pills" role="radiogroup" aria-label="Érintős irányítás"></div>
@@ -174,24 +186,25 @@
                 </div>
             </div>
         </div>
-        <div class="go"><div class="wrap"><div><div>Nyersz, ha elsőként érsz célba, vagy ha egyedül maradsz talpon.</div><div class="sub" id="best"></div></div><button id="start" class="main" type="button">Rajt</button></div></div>
+        <div class="go"><div class="wrap"><div><div id="goal"></div><div class="sub" id="best"></div></div><button id="start" class="main" type="button">Rajt</button></div></div>
     </main>
 
     <div id="hud" hidden>
         <div class="tl"><span id="place"></span> <span id="place-of"></span>
-            <div class="times"><span>Kör</span><b id="lap"></b><span>Idő</span><b id="time"></b><span>Ez a kör</span><b id="lap-time"></b><span>Legjobb</span><b id="best-lap"></b></div>
+            <div class="times"><span id="lap-name">Kör</span><b id="lap"></b><span>Idő</span><b id="time"></b><span>Ez a kör</span><b id="lap-time"></b><span>Legjobb</span><b id="best-lap"></b></div>
         </div>
         <div class="tr"><div id="fps" aria-hidden="true"></div><canvas id="map" aria-hidden="true"></canvas><b id="left"></b><br /><button id="rescue" type="button" aria-label="Vissza az útra">Útra</button> <button id="pause" type="button">Szünet</button><ul id="feed"></ul></div>
+        <div id="target" hidden><div><b id="target-name"></b> <span id="target-note"></span></div><div class="bar"><i id="target-hp"></i></div></div>
         <div id="centre"><div id="big"></div><div id="message" role="status"></div><div id="warn"></div></div>
         <div class="bl">
             <div class="gauge"><span>Életerő</span><b id="hp-num"></b></div><div class="bar"><i id="hp"></i></div>
             <div class="gauge"><span>Nitró</span></div><div class="bar"><i id="nitro"></i></div>
-            <div class="gauge"><span>Lőszer</span><b id="ammo"></b></div>
+            <div class="gauge" id="ammo-row"><span>Lőszer</span><b id="ammo"></b></div>
         </div>
         <div class="br"><div id="gear"></div><span id="speed"></span> km/h</div>
         <div id="touch">
             <div id="stick"><div id="base"><div id="knob"></div></div></div>
-            <button type="button" data-act="gun">TŰZ</button>
+            <button type="button" data-act="gun">TŰZ<b id="gun-note"></b></button>
             <button type="button" data-act="nitro">NITRÓ</button>
             <button type="button" data-act="down" aria-label="Fék, állva tolatás">FÉK</button>
             <button type="button" data-act="rocket" aria-label="Rakéta"></button>

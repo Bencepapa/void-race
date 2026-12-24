@@ -62,7 +62,12 @@ const LOOSE = {
     tyres: { half: [0.7, 0.7], mass: 90, drag: 2.2, hp: 60, tall: 0.9 },
     cone: { half: [0.3, 0.3], mass: 9, drag: 2, hp: 4, tall: 0.7 },
 };
-export function loose(kind, x, y, r) {
+export function loose(kind, x, y, r, angle) {
+    if (kind === 'wreck') { // a burnt-out car: heavy, but it can be shoved into someone
+        const body = new Body({ mass: 800, inertia: (800 * (4.6 ** 2 + 2.1 ** 2)) / 12 });
+        body.pos = v2(x, y); body.angle = angle ?? r() * 6.28;
+        return { kind, body, halfL: 2.3, halfW: 1.05, radius: Math.hypot(2.3, 1.05), drag: 1.7, hp: 1e9, tall: 1.2, look: Math.floor(r() * 100) };
+    }
     const d = LOOSE[kind], half = d.half[0] + r() * (d.half[1] - d.half[0]);
     const body = new Body({ mass: d.mass, inertia: (d.mass * 8 * half * half) / 12 });
     body.pos = v2(x, y);
@@ -280,6 +285,15 @@ export function buildTrack(def, { mapOnly = false } = {}) {
             clutter.push(loose(c.kind, q.x, q.y, r));
         }
     }
+    // Hunts: wrecks across the road. { at, lat, kind: 'wreck' (loose) | 'pile' (solid) }
+    const hazards = [];
+    for (const h of def.hazards ?? []) {
+        const q = main.at(h.at * L, h.lat), a = Math.atan2(q.ty, q.tx) + (h.turn ?? 1.2);
+        if (h.kind === 'wreck') { clutter.push(loose('wreck', q.x, q.y, r, a)); continue; }
+        const n = h.n ?? 2;
+        statics.push(solid('heap', q.x, q.y, 2.3, 1.1, { tall: 1.25 * n, color: '#5b4636', cars: Array.from({ length: n }, (_, k) => ({ u: 0, v: 0, h: 0.2 + k * 1.25, rot: k * 0.12, i: Math.floor(r() * 1000) })) }, a));
+        hazards.push({ x: q.x, y: q.y, r: 2.6 });
+    }
     const items = [];
     for (const c of def.items) {
         const p = pathOf(c.path);
@@ -290,10 +304,10 @@ export function buildTrack(def, { mapOnly = false } = {}) {
     }
     const grid = [];
     for (let i = 0; i < 6; i++) {
-        const back = 10 + i * 7, q = main.at(-back, i % 2 ? -3.4 : 3.4);
+        const back = def.hunt ? 0 : 10 + i * 7, q = main.at(-back, i % 2 ? -3.4 : 3.4);
         grid.push({ x: q.x, y: q.y, angle: Math.atan2(q.ty, q.tx), dist: -back });
     }
-    return { def, main, branches, paths, length: L, bounds, surface, ground, ramps, water, bridges, statics, trees, lamps, clutter, items, grid, docks, ships, gates };
+    return { def, main, branches, paths, length: L, bounds, surface, ground, ramps, water, bridges, statics, trees, lamps, clutter, items, grid, docks, ships, gates, hazards };
 }
 
 // Closest point of the race to (x, y), looking only near race distance `hint`

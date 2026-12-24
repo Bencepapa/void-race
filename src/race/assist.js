@@ -29,7 +29,7 @@ export class TouchDriver {
             const k = Math.abs(path.at(q.s + x).k);
             if (k > 0.004) safe = Math.min(safe, Math.sqrt((21 * Math.min(1.2, grip)) / k + 2 * 12 * Math.max(0, x - 6)));
         }
-        this.road = { angle: Math.atan2(to.y - p.y, to.x - p.x), safe, near: h.d < path.width / 2 + 8 };
+        this.road = { angle: Math.atan2(to.y - p.y, to.x - p.x), safe, near: h.d < path.width / 2 + 8, dir: Math.atan2(q.ty, q.tx) };
     }
 
     // stick: { x, y } in -1..1, y up; mode 'point' = the car goes where the
@@ -44,6 +44,7 @@ export class TouchDriver {
         const lock = 1 - clamp(v / 110, 0, 0.45);          // less lock at speed
         const turnTo = (a) => (a * (1.5 - clamp(v / 70, 0, 0.6)) - b.angVel * 0.1) / rc.car.cfg.maxSteer;
         const size = Math.hypot(stick.x, stick.y);
+        if (this.race.hunt) return this.chase(stick, press, dt, mode, road, v, turnTo, lock);
         let want = 0, off = 0;
         if (mode === 'wheel') {
             const x = Math.abs(stick.x) < 0.1 ? 0 : stick.x;
@@ -67,5 +68,26 @@ export class TouchDriver {
         if (press.brake && v < -0.5) want = -want;          // backing up: still turn the nose where the stick points
         this.steer += clamp(want - this.steer, -9 * dt, 9 * dt);
         return { throttle, steer: this.steer };
+    }
+
+    // Hunting on the highway: the stick moves us about the road. Forward = flat
+    // out, back = slow down, sideways = change lane; and with the target close
+    // by, letting go keeps pace with it.
+    chase(stick, press, dt, mode, road, v, turnTo, lock) {
+        const { race, rc } = this, b = rc.car.body, T = race.target, dir = road ? road.dir : b.angle;
+        let on = stick.y, side = -stick.x;                      // wheel: up/down is speed
+        if (mode !== 'wheel') { on = stick.x * Math.cos(dir) + stick.y * Math.sin(dir); side = -stick.x * Math.sin(dir) + stick.y * Math.cos(dir); }
+        if (Math.abs(side) < 0.12) side = 0;
+        const line = road ? (side ? dir : road.angle) : b.angle;
+        const want = clamp(turnTo(wrapPi(line + side * (0.6 - clamp(v / 200, 0, 0.25)) - b.angle)), -lock, lock);
+        let pace = 99;
+        const d = T.car.body.pos, gap = (d.x - b.pos.x) * Math.cos(dir) + (d.y - b.pos.y) * Math.sin(dir), far = Math.hypot(d.x - b.pos.x, d.y - b.pos.y);
+        if (on < -0.4) pace = 13;
+        else if (on < 0.55 && !T.dead && far < 45) pace = dot(T.car.body.vel, fromAngle(dir)) + clamp(gap * 0.25, -4, 4);
+        if (road) pace = Math.min(pace, road.safe);
+        let throttle = clamp((pace - v) * 0.4, -0.7, 1);
+        if (press.brake) throttle = -1; else if (press.nitro) throttle = 1;
+        this.steer += clamp((press.brake && v < -0.5 ? -want : want) - this.steer, -9 * dt, 9 * dt);
+        return { throttle, steer: clamp(this.steer, -1, 1) };
     }
 }
