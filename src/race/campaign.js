@@ -10,14 +10,16 @@ export const STAGES = [
     { track: 'junk', car: 'fist', laps: 2, skill: 0.77, level: 1, need: 3, story: 'Alkatrész kell? A Roncstelepen harcolni kell érte.' },
     { track: 'desert-r', laps: 2, skill: 0.79, level: 1, need: 3, story: 'Ismerős út, csak most szembe a széllel. Bizonyítsd, hogy nem szerencse volt.' },
     { track: 'convoy', car: 'demon', skill: 0.76, story: 'A Vaskirálynő üzemanyagot szállít. Vedd el tőle, vagy gyújtsd fel.' },
-    { track: 'canyon', laps: 2, skill: 0.82, level: 1, need: 3, story: 'Most már tudja a nevedet. A kanyonban várnak rád.' },
+    { track: 'canyon', laps: 2, skill: 0.8, level: 1, need: 3, story: 'Most már tudja a nevedet. A kanyonban várnak rád.' },
     { track: 'docks-m', laps: 3, skill: 0.84, level: 1, need: 3, story: 'A túlparti dokkok az ő embereié. Tükörképe a réginek, csak itt lőnek is.' },
-    { track: 'jungle', car: 'vulture', laps: 3, skill: 0.86, level: 1, need: 2, story: 'A Zöld pokolból nem mindenki talál ki.' },
+    { track: 'city', laps: 2, skill: 0.85, level: 1, need: 3, story: 'A város üres, az utcák nem. Itt a fék fegyver: aki farral fordul, az él.' },
+    { track: 'jungle', car: 'vulture', laps: 3, skill: 0.86, level: 1, need: 3, story: 'A Zöld pokolból nem mindenki talál ki.' },
     { track: 'junk-r', laps: 3, skill: 0.88, level: 2, need: 2, story: 'Valaki eladott. A Roncstelepen hátulról érkezel, és nem kopogsz.' },
     { track: 'winter', laps: 3, skill: 0.88, level: 2, need: 2, story: 'Északon sosem lett vége a télnek. A bombák egy része még vár.' },
     { track: 'harbour', car: 'behemoth', laps: 3, skill: 0.91, level: 2, need: 2, story: 'Az utolsó hajója. A fedélzetén át vezet a legrövidebb út.' },
     { track: 'canyon-r', laps: 3, skill: 0.93, level: 2, need: 2, story: 'Lezárta a kanyont. Marad a visszaút, árral szemben.' },
     { track: 'oil', laps: 3, skill: 0.95, level: 2, need: 2, story: 'Az ő kútjai, az ő emberei. Vedd el tőle, ami hajtja.' },
+    { track: 'city-m', laps: 3, skill: 0.95, level: 3, need: 2, story: 'A királynő átrendezte a várost. Minden, ami jobbra volt, most balra van.' },
     { track: 'jungle-mr', laps: 3, skill: 0.96, level: 3, need: 2, story: 'A dzsungel másik oldala. Itt még a térkép is hazudik.' },
     { track: 'winter-r', laps: 3, skill: 0.97, level: 3, need: 2, story: 'A jégen át a várához. Innen már csak egy kapu van hátra.' },
     { track: 'boss', skill: 0.9, story: 'A Vastrón. Ő vagy te.' },
@@ -25,7 +27,7 @@ export const STAGES = [
 // Stages done in the first, nine stage campaign -> stages done here.
 const THEN = [0, 1, 2, 4, 5, 7, 10, 12, 15, 16], CARS_THEN = { hornet: 0, fist: 2, demon: 3, vulture: 5, behemoth: 6 };
 export const FIRST_CAR = 'wolf';
-export const newCampaign = () => ({ stage: 0, credits: 500, car: FIRST_CAR, kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 }, up: {}, cars: [], news: null });
+export const newCampaign = () => ({ stage: 0, credits: 500, car: FIRST_CAR, kits: {}, up: {}, cars: [], news: null });
 // `cars` holds what was won or driven before cars had to be won.
 export const hasCar = (camp, id) => id === FIRST_CAR || camp.cars.includes(id) || STAGES.some((s, i) => s.car === id && i < camp.stage);
 // Free races: whatever the campaign has reached (the boss: once she is beaten).
@@ -33,7 +35,15 @@ export const hasTrack = (camp, id) => STAGES.some((s, i) => s.track === id && (i
 
 // A save from when free races had a garage of their own and the campaign nine stages.
 export function upgradeSave(save, cars) {
-    if (save.v >= 2) return;
+    if (!(save.v >= 2)) fromNine(save, cars);
+    if (save.v < 3) { // two city stages came in, and a kit for each car
+        const c = save.camp, n = c.stage;
+        c.stage = n + (n > 7) + (n > 13);
+        c.kits = c.kit && c.car ? { [c.car]: c.kit } : {};
+        delete c.kit; save.v = 3;
+    }
+}
+function fromNine(save, cars) {
     const c = save.camp ?? {};
     c.cars = [...new Set([...(c.cars ?? cars.filter((id) => id === c.car || Object.values(c.up?.[id] ?? {}).some((n) => n > 0))), ...Object.keys(CARS_THEN).filter((id) => CARS_THEN[id] < (c.stage ?? 0))])];
     c.stage = THEN[Math.min(c.stage ?? 0, 9)];

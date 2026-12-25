@@ -73,6 +73,11 @@ const T = {
     'A jégen át a várához. Innen már csak egy kapu van hátra.': ['Across the ice to her fortress. Only one gate is left after this.', 'Übers Eis zu ihrer Festung. Danach bleibt nur noch ein Tor.', 'Sul ghiaccio fino alla sua fortezza. Dopo resta un solo cancello.'],
     'Nukleáris tél': ['Nuclear Winter', 'Nuklearer Winter', 'Inverno Nucleare'], 'Hó, tükörjég és fel nem robbant bombák. Aki itt kapkod, az csúszik.': ['Snow, black ice and unexploded bombs. Rush here and you slide.', 'Schnee, Glatteis und Blindgänger. Wer hier hetzt, der rutscht.', 'Neve, ghiaccio e bombe inesplose. Chi ha fretta, scivola.'],
     'Sugárzó vízbe estél: −{0} életerő': ['You fell in radioactive water: −{0} health', 'In verstrahltes Wasser gefallen: −{0} Leben', 'Sei finito in acqua radioattiva: −{0} salute'],
+    'Halott város': ['Dead City', 'Tote Stadt', 'Città Morta'],
+    'Derékszögű utcák, magas házak. Fékezz és kormányozz egyszerre: a kocsi farral fordul.': ['Square streets, tall houses. Brake and steer at once and the tail swings round.', 'Rechtwinklige Straßen, hohe Häuser. Bremsen und lenken zugleich: Das Heck schwenkt herum.', 'Strade ad angolo retto, palazzi alti. Frena e sterza insieme: la coda gira.'],
+    'A város üres, az utcák nem. Itt a fék fegyver: aki farral fordul, az él.': ['The city is empty, its streets are not. Your brake is a weapon here: drift or die.', 'Die Stadt ist leer, die Straßen nicht. Hier ist die Bremse eine Waffe: Wer driftet, überlebt.', "La città è vuota, le strade no. Qui il freno è un'arma: chi va in derapata sopravvive."],
+    'A királynő átrendezte a várost. Minden, ami jobbra volt, most balra van.': ['The queen has rearranged the city. All that was right is now left.', 'Die Königin hat die Stadt umgebaut. Was rechts war, ist jetzt links.', 'La regina ha ridisposto la città. Ciò che era a destra ora è a sinistra.'],
+    'Fegyverhely: {0}': ['Slots: {0}', 'Plätze: {0}', 'Posti: {0}'],
     // ---- garage
     'Végsebesség': ['Top speed', 'Höchsttempo', 'Velocità'],
     'Tapadás': ['Grip', 'Haftung', 'Aderenza'],

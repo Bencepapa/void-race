@@ -193,6 +193,18 @@ export class Race {
         car.cfg.rollingDamping = base.rollingDamping * drag;
         car.cfg.brakeForce = base.brakeForce * stop;
         car.cfg.engineForce = base.engineForce * pull * (rc.boosting ? 1.55 : 1) * (rc.ai.boost ?? 1);
+        // Brake and steer at speed: the tail lets go and the car swings round. It
+        // keeps sliding for a moment after the brake, so power carries it through.
+        const f0 = fromAngle(b.angle), v0 = dot(b.vel, f0);
+        if (input.slide && Math.abs(input.steer) > 0.5 && v0 > 9) { rc.drift = 0.4; }
+        else rc.drift = Math.max(0, (rc.drift ?? 0) - dt);
+        if (rc.drift > 0) {
+            car.gripLoss = 1;
+            car.cfg.lateralDamping *= 0.62;
+            car.cfg.brakeForce *= 0.2;
+            const turn = Math.abs(input.steer) > 0.15 ? input.steer * 3.6 : 0;
+            b.angVel += (turn - b.angVel) * Math.min(1, dt * 7);
+        }
         car.update({ throttle: input.throttle, steer: input.steer, handbrake: !!input.handbrake }, dt);
         if (rc.burn > 0) { rc.burn -= dt; this.hurt(rc, 9 * dt, rc.burnBy, 'tűz', true); }
     }
@@ -530,8 +542,8 @@ export class Race {
                 if (it.type === 'repair') rc.hp = Math.min(rc.maxHp, rc.hp + n);
                 else if (it.type === 'shield') rc.shield = n;
                 else if (it.type === 'nitro') rc.nitro = Math.min(100, rc.nitro + n);
-                else if (it.type === 'ammo') rc.ammo = Math.min(400, rc.ammo + n);
-                else rc[it.type] = Math.min(6, rc[it.type] + n);
+                else if (it.type === 'ammo') rc.ammo = Math.max(rc.ammo, Math.min(400, rc.ammo + n));
+                else rc[it.type] = Math.max(rc[it.type], Math.min(6, rc[it.type] + n)); // a big car may start with more
                 it.wait = this.hunt ? 9 : ITEM_RESPAWN;
                 this.emit('pickup', { rc, what: it.type, x: it.x, y: it.y });
                 break;

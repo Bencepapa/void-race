@@ -2,12 +2,12 @@
 
 // top m/s, acc m/s², grip 1/s (sideways damping per kg), hp, mass kg, size m.
 export const CARS = [
-    { id: 'hornet', name: 'Darázs', driver: 'Pilóta 13', sprite: 's19', color: '#f2b51d', about: 'Kicsi, fürge, papírvékony.', length: 4.5, width: 2.1, mass: 1050, top: 46, acc: 14.5, grip: 13, steer: 0.52, hp: 85 },
-    { id: 'demon', name: 'Vörös Démon', driver: 'Karmen', sprite: 's20', color: '#d8342b', about: 'A leggyorsabb egyenesben.', length: 4.7, width: 2.15, mass: 1250, top: 50, acc: 13.5, grip: 11, steer: 0.48, hp: 95 },
-    { id: 'wolf', name: 'Rozsdafarkas', driver: 'Vasas', sprite: 's5', color: '#8fa05a', about: 'Ketrecbe zárt mindenes.', length: 4.6, width: 2.2, mass: 1450, top: 45, acc: 12.5, grip: 12, steer: 0.5, hp: 120 },
-    { id: 'fist', name: 'Acélököl', driver: 'Doki', sprite: 's18', color: '#4a78d0', about: 'Páncélozott versenygép.', length: 4.8, width: 2.2, mass: 1650, top: 44.5, acc: 12, grip: 11.5, steer: 0.5, hp: 140 },
-    { id: 'vulture', name: 'Dögkeselyű', driver: 'Özvegy', sprite: 's46', color: '#d9cdb8', about: 'Nehéz, és meg is mutatja.', length: 5.3, width: 2.45, mass: 2100, top: 43, acc: 11.5, grip: 11, steer: 0.52, hp: 165 },
-    { id: 'behemoth', name: 'Behemót', driver: 'Tróger', sprite: 's71', color: '#4f9a45', about: 'Lassú. De ki állítja meg?', length: 5.9, width: 2.7, mass: 3000, top: 41, acc: 10.5, grip: 10.5, steer: 0.55, hp: 210 },
+    { id: 'hornet', name: 'Darázs', driver: 'Pilóta 13', sprite: 's19', color: '#f2b51d', about: 'Kicsi, fürge, papírvékony.', length: 4.5, width: 2.1, mass: 1050, top: 46, acc: 14.5, grip: 13, steer: 0.52, hp: 85, slots: 3 },
+    { id: 'demon', name: 'Vörös Démon', driver: 'Karmen', sprite: 's20', color: '#d8342b', about: 'A leggyorsabb egyenesben.', length: 4.7, width: 2.15, mass: 1250, top: 50, acc: 13.5, grip: 11, steer: 0.48, hp: 95, slots: 4 },
+    { id: 'wolf', name: 'Rozsdafarkas', driver: 'Vasas', sprite: 's5', color: '#8fa05a', about: 'Ketrecbe zárt mindenes.', length: 4.6, width: 2.2, mass: 1450, top: 45, acc: 12.5, grip: 12, steer: 0.5, hp: 120, slots: 4 },
+    { id: 'fist', name: 'Acélököl', driver: 'Doki', sprite: 's18', color: '#4a78d0', about: 'Páncélozott versenygép.', length: 4.8, width: 2.2, mass: 1650, top: 44.5, acc: 12, grip: 11.5, steer: 0.5, hp: 140, slots: 5 },
+    { id: 'vulture', name: 'Dögkeselyű', driver: 'Özvegy', sprite: 's46', color: '#d9cdb8', about: 'Nehéz, és meg is mutatja.', length: 5.3, width: 2.45, mass: 2100, top: 43, acc: 11.5, grip: 11, steer: 0.52, hp: 165, slots: 6 },
+    { id: 'behemoth', name: 'Behemót', driver: 'Tróger', sprite: 's71', color: '#4f9a45', about: 'Lassú. De ki állítja meg?', length: 5.9, width: 2.7, mass: 3000, top: 41, acc: 10.5, grip: 10.5, steer: 0.55, hp: 210, slots: 8 },
 ];
 
 // Three levels each; `per` is the gain per level.
@@ -20,8 +20,13 @@ export const UPGRADES = {
 };
 export const UPGRADE_COST = [400, 900, 1800];
 
-// Kit fitted before the race: KIT_SLOTS pieces of any mix. The same things lie on the track.
-export const KIT_SLOTS = 4;
+// Kit fitted before the race: as many pieces of any mix as the car has `slots`
+// for, the big ones carry more. The same things lie on the track.
+export function fullKit(car) {
+    const kit = {}, kinds = ['rocket', 'mine', 'nitro', 'oil'];
+    for (let i = 0; i < car.slots; i++) kit[kinds[i % 4]] = (kit[kinds[i % 4]] ?? 0) + 1;
+    return kit;
+}
 export const GEAR = {
     rocket: { name: 'Követő rakéta', short: 'Rakéta', color: '#ff5a3c', kit: 1, pick: 2 },
     mine: { name: 'Akna', short: 'Akna', color: '#ffc22e', kit: 1, pick: 2 },

@@ -57,6 +57,28 @@ export class Path {
     }
 }
 
+// Straight streets with round corners of radius R through the points. Returns the
+// line and, for each point, which sample of the line belongs to it.
+function streets(pts, R, closed) {
+    const out = [], at = [], n = pts.length;
+    pts.forEach((p, i) => {
+        const a = pts[closed ? (i + n - 1) % n : i - 1], b = pts[closed ? (i + 1) % n : i + 1];
+        if (a && b) {
+            const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]), ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+            const turn = Math.acos(Math.max(-1, Math.min(1, -(ua[0] * ub[0] + ua[1] * ub[1]))));
+            if (turn > 0.02) {
+                const d = Math.min(R * Math.tan(turn / 2), la * 0.49, lb * 0.49), r = d / Math.tan(turn / 2), l = Math.hypot(ua[0] + ub[0], ua[1] + ub[1]), h = r / Math.cos(turn / 2);
+                const c = [p[0] + ((ua[0] + ub[0]) / l) * h, p[1] + ((ua[1] + ub[1]) / l) * h], a0 = Math.atan2(p[1] + ua[1] * d - c[1], p[0] + ua[0] * d - c[0]);
+                let da = Math.atan2(p[1] + ub[1] * d - c[1], p[0] + ub[0] * d - c[0]) - a0; da = Math.atan2(Math.sin(da), Math.cos(da));
+                for (let k = 0; k <= 12; k++) { if (k === 6) at.push(out.length); out.push([c[0] + Math.cos(a0 + (da * k) / 12) * r, c[1] + Math.sin(a0 + (da * k) / 12) * r]); }
+                return;
+            }
+        }
+        at.push(out.length); out.push([...p]);
+    });
+    return { line: out, at };
+}
+
 // Loose things: mass, friction (1/s) and size. They all get pushed around by cars.
 const LOOSE = {
     crate: { half: [0.65, 0.95], mass: 110, drag: 2.6, hp: 14, tall: 1.2 },
@@ -88,20 +110,22 @@ export function buildTrack(def, { mapOnly = false } = {}) {
 
     // ---------- paths ----------
     const raw = [], ctrlS = [];
-    for (let i = 0; i < N; i++) for (let k = 0; k < 16; k++) raw.push(catmull(m(i - 1), m(i), m(i + 1), m(i + 2), k / 16));
+    const grid2 = def.square ? streets(M, def.square, true) : null; // a town
+    if (grid2) raw.push(...grid2.line);
+    else for (let i = 0; i < N; i++) for (let k = 0; k < 16; k++) raw.push(catmull(m(i - 1), m(i), m(i + 1), m(i + 2), k / 16));
     const main = new Path(raw, { closed: true, width: def.width, name: 'main' });
     let acc = 0;
     raw.forEach((p, i) => {
         if (i) acc += Math.hypot(p[0] - raw[i - 1][0], p[1] - raw[i - 1][1]);
-        if (i % 16 === 0) ctrlS.push(acc);
+        if (grid2 ? grid2.at.includes(i) : i % 16 === 0) ctrlS.push(acc);
     });
     const L = main.length;
     const branches = def.branches.map((b) => {
         // leave and rejoin along the main road's direction
         const A = main.at(ctrlS[b.a]), B = main.at(ctrlS[b.b]);
         const c = [[A.x - A.tx * 45, A.y - A.ty * 45], [A.x, A.y], ...b.pts, [B.x, B.y], [B.x + B.tx * 45, B.y + B.ty * 45]];
-        const pts = [];
-        for (let i = 1; i < c.length - 2; i++) for (let k = 0; k < 16; k++) pts.push(catmull(c[i - 1], c[i], c[i + 1], c[i + 2], k / 16));
+        const pts = b.square ? streets([[A.x, A.y], ...b.pts, [B.x, B.y]], b.square, false).line.slice(0, -1) : [];
+        if (!b.square) for (let i = 1; i < c.length - 2; i++) for (let k = 0; k < 16; k++) pts.push(catmull(c[i - 1], c[i], c[i + 1], c[i + 2], k / 16));
         pts.push([B.x, B.y]);
         const p = new Path(pts, { width: b.width, kind: b.kind, name: b.name });
         p.aS = ctrlS[b.a]; p.bS = ctrlS[b.b]; p.planks = b.planks ?? 0;
@@ -221,7 +245,7 @@ export function buildTrack(def, { mapOnly = false } = {}) {
 
     // Barriers on the outside of bends: concrete blocks a car can jump but not push.
     const blocks = (x, y) => paths.some((p) => p.pts.some((q) => Math.hypot(q.x - x, q.y - y) - p.width / 2 < (p === main ? 1.6 : 3.5)));
-    for (let s = 0; s < L; s += 4) {
+    for (let s = 0; s < L; s += def.square ? 2.4 : 4) {
         const q = main.at(s);
         if (Math.abs(q.k) < 1 / 75) continue;
         const side = q.k > 0 ? -1 : 1, b = main.at(s, side * (main.width / 2 + 2.6));
@@ -235,7 +259,16 @@ export function buildTrack(def, { mapOnly = false } = {}) {
         statics.push(solid('rail', b.x, b.y, main.step / 2 + 0.1, 0.25, { tall: 0.8 }, Math.atan2(b.ty, b.tx)));
     }
     // Big things lining the road, then a scatter further out.
+    // In a town the houses stand in rows, square to the street: exact boxes.
+    const boxes = [], houseAt = (x, y, a, o) => {
+        const flip = Math.abs(Math.sin(a)) > 0.7, w = flip ? o.hw : o.hl, h = flip ? o.hl : o.hw;
+        if (boxes.some((b) => Math.abs(b.x - x) < b.w + w + 0.6 && Math.abs(b.y - y) < b.h + h + 0.6)) return;
+        for (let u = -w; u <= w + 0.1; u += w / 3) for (let v = -h; v <= h + 0.1; v += h / 3) if (roadGap(x + u, y + v) < 3.4) return;
+        boxes.push({ x, y, w, h });
+        statics.push(solid(o.kind, x, y, o.hl, o.hw, o.extra, a));
+    };
     const place = (x, y, a) => {
+        if (theme.row) { houseAt(x, y, Math.round(a / (Math.PI / 2)) * (Math.PI / 2), theme.scatter(r)); return; }
         if (theme.scatter) {
             const o = theme.scatter(r), rad = Math.hypot(o.hl, o.hw);
             if (!free(x, y, o.hl > o.hw * 1.8 ? o.hl * 0.75 : rad * 0.97, 2.2)) return;
@@ -259,6 +292,11 @@ export function buildTrack(def, { mapOnly = false } = {}) {
         }
     };
     for (const p of paths) for (let s = 0; s < p.length; s += theme.every ?? (docks ? 9 : 8)) for (const side of [-1, 1]) {
+        if (theme.row) {
+            const o = theme.scatter(r), q = p.at(s + r() * 3, side * (p.width / 2 + theme.row + o.hw));
+            if (Math.abs(q.k) < 0.004) houseAt(q.x, q.y, Math.atan2(q.ty, q.tx), o);
+            continue;
+        }
         if (r() < 0.25) continue;
         const q = p.at(s, side * (p.width / 2 + 5 + r() * 9));
         place(q.x, q.y, Math.atan2(q.ty, q.tx));

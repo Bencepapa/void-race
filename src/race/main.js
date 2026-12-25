@@ -1,6 +1,6 @@
 // Halálfutam: the garage menu, the race loop, controls, HUD and results.
 import { loadFlora } from '../sprites.js';
-import { CARS, UPGRADES, UPGRADE_COST, GEAR, KIT_SLOTS } from './cars.js';
+import { CARS, UPGRADES, UPGRADE_COST, GEAR, fullKit } from './cars.js';
 import { TRACKS, TWISTS, trackById } from './tracks.js';
 import { THEMES } from './themes.js';
 import { buildTrack } from './track.js';
@@ -31,7 +31,7 @@ const money = (n) => `${num(n)} kr`;
 const save = { track: 'desert', light: null, laps: 3, skill: 'normal', best: {}, muted: false, music: true, stick: 'point', mode: 'camp', camp: newCampaign(), lang: null, gfx: 'high', keys: null, still: matchMedia('(prefers-reduced-motion: reduce)').matches };
 let old = null;
 try { old = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { /* first visit, or storage is off */ }
-if (old) { Object.assign(save, old); upgradeSave(save, CARS.map((c) => c.id)); } else save.v = 2;
+if (old) { Object.assign(save, old); upgradeSave(save, CARS.map((c) => c.id)); } else save.v = 3;
 save.lang ??= guess();
 readPage(); setLang(save.lang); setQuality(save.gfx); loadKeys(save.keys);
 const store = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* not fatal */ } };
@@ -40,6 +40,8 @@ if (!hasCar(save.camp, save.camp.car)) save.camp.car = 'wolf';
 // One purse and one garage for both kinds of game.
 const own = () => save.camp;
 const upsOf = (id) => (own().up[id] ??= {});
+const carOf = (id) => CARS.find((c) => c.id === id);
+const kitOf = (id) => (own().kits[id] ??= fullKit(carOf(id)));
 const finished = () => save.camp.stage >= STAGES.length;
 // Free races: what the campaign has reached; once it's done, every circuit every way.
 const openTrack = (id) => hasTrack(save.camp, id) || (finished() && !!trackById(id) && !trackById(id).hunt);
@@ -226,7 +228,7 @@ function drawWorkshop() {
     centreCar(false); drawGarage(); drawKit(); drawTabs();
 }
 let tab = 'up';
-function drawTabs() { $('workshop').dataset.tab = tab; pills($('tabs'), 'tab', [['up', L('Fejlesztés')], ['kit', L('Felszerelés')]], tab, (v) => { tab = v; $('workshop').dataset.tab = v; }); }
+function drawTabs() { $('workshop').dataset.tab = tab; pills($('tabs'), 'tab', [['up', L('Fejlesztés')], ['kit', `${L('Felszerelés')} (${carOf(shownCar).slots})`]], tab, (v) => { tab = v; $('workshop').dataset.tab = v; }); }
 function pills(box, name, options, value, onPick) {
     radioCards(box, name, options.map(([id, text]) => ({ id: String(id), content: [el('span', '', text)] })), String(value), onPick);
 }
@@ -327,7 +329,7 @@ function pickCar(id) {
     const at = CARS.findIndex((c) => c.id === id), card = $('cars').children[at];
     card.querySelector('input').checked = true;
     if (carOpen(id)) own().car = id;
-    store(); drawGarage(); centreCar(true);
+    store(); drawGarage(); drawKit(); drawTabs(); centreCar(true);
 }
 function centreCar(smooth) {
     const box = $('cars'), card = box.children[CARS.findIndex((c) => c.id === shownCar)];
@@ -352,7 +354,7 @@ function drawGarage() {
     const purse = own(), c = CARS.find((x) => x.id === shownCar) ?? CARS[2], open = carOpen(c.id), up = open ? upsOf(c.id) : {}, lv = (k) => up[k] ?? 0;
     const was = [...$('stats').querySelectorAll('i')].map((i) => i.style.width);
     table?.setCar(c, { ...up }); still();
-    $('car-name').textContent = L(c.name); $('car-about').textContent = L(c.about);
+    $('car-name').textContent = L(c.name); $('car-about').textContent = `${L(c.about)} ${L('Fegyverhely: {0}', c.slots)}`;
     $('prev').disabled = c === CARS[0]; $('next').disabled = c === CARS.at(-1);
     const bars = [
         [L('Végsebesség'), (c.top * (1 + lv('engine') * UPGRADES.engine.per) - 34) / 24, `${Math.round(c.top * (1 + lv('engine') * UPGRADES.engine.per) * 3.6)} km/h`],
@@ -390,10 +392,10 @@ function drawGarage() {
     }));
 }
 function drawKit() {
-    const kinds = Object.keys(GEAR).filter((k) => GEAR[k].kit), used = () => kinds.reduce((n, k) => n + (own().kit[k] ?? 0), 0);
+    const car = carOf(own().car), kit = kitOf(car.id), kinds = Object.keys(GEAR).filter((k) => GEAR[k].kit), used = () => kinds.reduce((n, k) => n + (kit[k] ?? 0), 0);
     const refresh = () => {
-        $('slots').textContent = L('{0} / {1} hely', used(), KIT_SLOTS);
-        for (const k of kinds) { const r = rows[k]; r.n.textContent = own().kit[k] ?? 0; r.less.disabled = !own().kit[k]; r.more.disabled = used() >= KIT_SLOTS; }
+        $('slots').textContent = L('{0} / {1} hely', used(), car.slots);
+        for (const k of kinds) { const r = rows[k]; r.n.textContent = kit[k] ?? 0; r.less.disabled = !kit[k]; r.more.disabled = used() >= car.slots; }
         store();
     };
     const rows = {};
@@ -401,8 +403,8 @@ function drawKit() {
         const row = el('div', 'kit-row'), less = el('button', 'step', '−'), more = el('button', 'step', '+'), n = el('output');
         less.type = more.type = 'button';
         less.setAttribute('aria-label', L('{0}: kevesebb', L(GEAR[k].name))); more.setAttribute('aria-label', L('{0}: több', L(GEAR[k].name)));
-        less.addEventListener('click', () => { own().kit[k]--; refresh(); });
-        more.addEventListener('click', () => { own().kit[k] = (own().kit[k] ?? 0) + 1; refresh(); });
+        less.addEventListener('click', () => { kit[k]--; refresh(); });
+        more.addEventListener('click', () => { kit[k] = (kit[k] ?? 0) + 1; refresh(); });
         row.append(icon(k), el('span', '', L(GEAR[k].name) + (GEAR[k].kit > 1 ? ` +${GEAR[k].kit}` : '')), less, n, more);
         rows[k] = { less, more, n };
         return row;
@@ -491,7 +493,7 @@ function readInput(dt) {
     const want = ((on('left') ? 1 : 0) - (on('right') ? 1 : 0)) * (1 - Math.min(0.5, v / 95));
     const rate = (Math.sign(want) !== Math.sign(steer) || want === 0 ? 7 : 4) * dt;
     steer += Math.max(-rate, Math.min(rate, want - steer));
-    return { throttle: (on('up') || (on('nitro') && !on('down')) ? 1 : 0) - (on('down') ? 1 : 0), steer, handbrake: on('hand'), gun: on('gun'), rocket: on('rocket'), mine: on('mine'), oil: on('oil'), nitro: on('nitro') };
+    return { throttle: (on('up') || (on('nitro') && !on('down')) ? 1 : 0) - (on('down') ? 1 : 0), steer, slide: on('down'), handbrake: on('hand'), gun: on('gun'), rocket: on('rocket'), mine: on('mine'), oil: on('oil'), nitro: on('nitro') };
 }
 function mute() {
     save.muted = !save.muted; audio.setMuted(save.muted); store();
@@ -504,8 +506,8 @@ let now = null; // the plan being raced
 function startRace() {
     now = plan();
     const { def, level: lvl } = now, seed = (Math.random() * 1e9) | 0, me = CARS.find((c) => c.id === own().car) ?? CARS[2], hunt = def.hunt ? HUNTS[def.hunt] : null;
-    const others = CARS.filter((c) => c !== me).sort(() => Math.random() - 0.5).map((car) => ({ car, upgrades: { engine: lvl, guns: lvl, tyres: lvl }, kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 } }));
-    const mine = { car: me, upgrades: upsOf(me.id), kit: own().kit, player: true };
+    const others = CARS.filter((c) => c !== me).sort(() => Math.random() - 0.5).map((car) => ({ car, upgrades: { engine: lvl, guns: lvl, tyres: lvl }, kit: fullKit(car) }));
+    const mine = { car: me, upgrades: upsOf(me.id), kit: kitOf(me.id), player: true };
     others.splice(3, 0, mine);
     const track = buildTrack(def);
     for (const t of track.trees) {

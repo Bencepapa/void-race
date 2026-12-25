@@ -22,10 +22,11 @@ export class Board {
         if (this.T === T) return;
         this.T = T; this.yaw = 0; this.rise = 0;
         const xs = T.paths.flatMap((p) => p.pts.map((q) => q.x)), ys = T.paths.flatMap((p) => p.pts.map((q) => q.y));
+        this.fine = T.def.square ? 2.5 : 7;
         const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min(0.88 / ((x1 - x0) / 2), 0.62 / ((y1 - y0) / 2)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
         const P = (x, y) => [(x - cx) * k, (y - cy) * k];
         this.hx = Math.max(0.72, ((x1 - x0) / 2) * k + 0.12); this.hy = ((y1 - y0) / 2) * k + 0.12;
-        const edge = (p, side) => { const out = []; for (let s = 0; s <= p.length; s += 7) { const q = p.at(s, side * (p.width / 2 + 1)); out.push(P(q.x, q.y)); } return out; };
+        const edge = (p, side) => { const out = []; for (let s = 0; s <= p.length; s += this.fine) { const q = p.at(s, side * (p.width / 2 + 1)); out.push(P(q.x, q.y)); } return out; };
         this.roads = T.paths.map((p) => ({ l: edge(p, 1), r: edge(p, -1), l2: this.shrink(p, 1, P), r2: this.shrink(p, -1, P), main: p === T.main, closed: p.closed, kind: p.kind }));
         const inside = ([x, y]) => Math.abs(x) < this.hx && Math.abs(y) < this.hy, cut = ([x, y]) => [Math.max(-this.hx, Math.min(this.hx, x)), Math.max(-this.hy, Math.min(this.hy, y))];
         this.water = T.water.map((w) => { const c = w.pts.map(([x, y]) => P(x, y)), h = (w.width / 2) * k, a = [], b = []; c.forEach((q, i) => { const u = c[Math.max(0, i - 1)], v = c[Math.min(c.length - 1, i + 1)], l = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1, nx = (-(v[1] - u[1]) / l) * h, ny = ((v[0] - u[0]) / l) * h; a.push(cut([q[0] + nx, q[1] + ny])); b.push(cut([q[0] - nx, q[1] - ny])); }); return c.length > 3 && w.pts.length > 2 && Math.hypot(w.pts[0][0] - w.pts.at(-1)[0], w.pts[0][1] - w.pts.at(-1)[1]) > w.width * 0.4 ? [...a, ...b.reverse()] : Array.from({ length: 14 }, (_, i) => [c[0][0] + Math.cos(i * 0.449) * h, c[0][1] + Math.sin(i * 0.449) * h]); });
@@ -44,7 +45,7 @@ export class Board {
         this.arrow = [loc(32, 0), loc(14, W * 0.62), loc(19, 0), loc(14, -W * 0.62)];
         this.theme = THEMES[T.def.theme]; this.green = T.def.theme === 'jungle';
     }
-    shrink(p, side, P) { const out = []; for (let s = 0; s <= p.length; s += 7) { const q = p.at(s, side * (p.width / 2 - 2.2)); out.push(P(q.x, q.y)); } return out; }
+    shrink(p, side, P) { const out = []; for (let s = 0; s <= p.length; s += this.fine) { const q = p.at(s, side * (p.width / 2 - 2.2)); out.push(P(q.x, q.y)); } return out; }
 
     draw(dt, moving = true) {
         const { canvas, ctx } = this, W = canvas.clientWidth, H = canvas.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);

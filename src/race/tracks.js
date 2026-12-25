@@ -11,6 +11,8 @@
 //             ship's own frame [kind, u, v, halfL, halfW, tall, colour]; a 'deck' branch runs
 //             over one, and `planks` is the share of it that also covers the water before it
 //   ice       slippery patches along a path: { path, at, len, w, lat }; lakes: frozen { x, y, rx, ry }
+//   square    streets: the main loop is straight lines with corners of this radius (m)
+//             instead of a curve; a branch can have it too
 //   craters   bomb craters in the road: { path, at, lat, r }
 
 export const TRACKS = [
@@ -203,6 +205,27 @@ export const TRACKS = [
             { path: 'main', at: 0.07, n: 3 }, { path: 'main', at: 0.2, n: 3 }, { path: 'main', at: 0.36, n: 2 }, { path: 'main', at: 0.5, n: 3 }, { path: 'main', at: 0.63, n: 3 }, { path: 'main', at: 0.76, n: 2 }, { path: 'main', at: 0.95, n: 3 },
             { path: 0, at: 0.35, n: 2 }, { path: 0, at: 0.72, n: 2 }, { path: 1, at: 0.72, n: 2 },
         ],
+    },
+    {
+        id: 'city', name: 'Halott város', blurb: 'Derékszögű utcák, magas házak. Fékezz és kormányozz egyszerre: a kocsi farral fordul.',
+        theme: 'city', light: 'night', width: 18, seed: 151, square: 13,
+        main: [[0, 0], [100, 0], [165, 0], [165, 80], [245, 80], [245, 160], [245, 240], [150, 240], [80, 240], [80, 160], [0, 160], [0, 240], [-70, 240], [-165, 240], [-165, 170], [-165, 80], [-80, 80], [-80, 38], [-80, 0]],
+        branches: [
+            { name: 'Csatornaugrás', a: 7, b: 12, pts: [[112, 240], [112, 290], [-32, 290], [-32, 240]], width: 11, kind: 'asphalt', square: 11 },
+            { name: 'Városi park', a: 14, b: 17, pts: [[-152, 128], [-104, 104]], width: 10, kind: 'dirt' },
+        ],
+        water: [{ pts: [[36, 345], [36, 312], [36, 268], [36, 256]], width: 13 }],
+        ramps: [{ path: 0, at: 0.462, len: 8, h: 1.8, w: 9 }, { path: 'main', at: 0.665, len: 7, h: 1.3, w: 7, lat: 4 }],
+        clutter: [
+            { path: 'main', at: 0.05, kind: 'cone', n: 5, lat: 5 }, { path: 'main', at: 0.2, kind: 'crate', n: 3, lat: -5 }, { path: 'main', at: 0.31, kind: 'barrel', n: 3, lat: 5.5 }, { path: 'main', at: 0.47, kind: 'tyres', n: 3, lat: -5 },
+            { path: 'main', at: 0.73, kind: 'barrel', n: 3, lat: -5.5 }, { path: 'main', at: 0.88, kind: 'crate', n: 3, lat: 5 }, { path: 0, at: 0.72, kind: 'barrel', n: 2, lat: 2.5 }, { path: 1, at: 0.5, kind: 'crate', n: 2, lat: -2 },
+        ],
+        items: [
+            { path: 'main', at: 0.07, n: 3 }, { path: 'main', at: 0.155, n: 2 }, { path: 'main', at: 0.26, n: 3 }, { path: 'main', at: 0.37, n: 3 }, { path: 'main', at: 0.51, n: 2 }, { path: 'main', at: 0.7, n: 3 }, { path: 'main', at: 0.8, n: 3 }, { path: 'main', at: 0.96, n: 3 },
+            { path: 0, at: 0.62, n: 2 }, { path: 1, at: 0.6, n: 2 },
+        ],
+        // cars left at the kerb
+        hazards: [[0.03, 7.4], [0.045, -7.4], [0.175, 7.4], [0.28, -7.4], [0.295, -7.4], [0.35, 7.4], [0.62, -7.4], [0.64, -7.4], [0.7, 7.6], [0.775, -7.4], [0.83, 7.4], [0.95, -7.4]].map(([at, lat]) => ({ at, lat, kind: 'wreck', turn: 0.06 })),
     },
     // ---- hunts: `hunt` names an entry of HUNTS (foes.js); `hazards` are wrecks on the road ----
     {

@@ -67,7 +67,7 @@ export class TouchDriver {
         }
         if (press.brake && v < -0.5) want = -want;          // backing up: still turn the nose where the stick points
         this.steer += clamp(want - this.steer, -9 * dt, 9 * dt);
-        return { throttle, steer: this.steer };
+        return { throttle, steer: this.steer, slide: !!press.brake };
     }
 
     // Hunting on the highway: the stick moves us about the road. Forward = flat
@@ -88,6 +88,6 @@ export class TouchDriver {
         let throttle = clamp((pace - v) * 0.4, -0.7, 1);
         if (press.brake) throttle = -1; else if (press.nitro) throttle = 1;
         this.steer += clamp((press.brake && v < -0.5 ? -want : want) - this.steer, -9 * dt, 9 * dt);
-        return { throttle, steer: clamp(this.steer, -1, 1) };
+        return { throttle, steer: clamp(this.steer, -1, 1), slide: !!press.brake };
     }
 }

@@ -1,7 +1,7 @@
 # Void Race
 
 A top-down 2D death race in plain JavaScript, with no build step. Six
-different cars race on eight circuits (also mirrored and reversed) with alternative routes, ramps, loose
+different cars race on nine circuits (also mirrored and reversed) with alternative routes, ramps, loose
 obstacles and dynamic light and shadow. Win by finishing first, or by being
 the last one running. The interface speaks
 English, German, Italian and Hungarian (*Halálfutam*).
@@ -19,6 +19,7 @@ These are the default keys; all of them can be changed in the settings.
 | Key | |
 |---|---|
 | Arrows / WASD | drive |
+| Down + steer, at speed | drift |
 | Space | machine gun |
 | E | homing rocket |
 | F / Q | mine / oil slick |
@@ -54,7 +55,7 @@ workflow, under the run's artifacts); locally: `gradle -p android assembleDebug`
 
 - `src/race/sim.js` – the whole race without any drawing (also runs in Node)
 - `src/race/driver.js` – the opponents
-- `src/race/campaign.js` – the campaign's sixteen stages; `foes.js` – the convoy, its escort and the boss
+- `src/race/campaign.js` – the campaign's eighteen stages; `foes.js` – the convoy, its escort and the boss
 - `src/race/board.js` – the track on the table in the menu, in perspective
 - `src/race/scene.js` – the menu's road scene, turntable and rusty plates; the title font is Saira Stencil One (OFL, `concept/fonts`)
 - `src/race/i18n.js` – the texts in all four languages (the Hungarian one is the key)

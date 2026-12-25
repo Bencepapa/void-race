@@ -397,6 +397,7 @@ export class RaceView {
         for (const d of T.ships) this.drawShip(d);
         // main road
         const near = this.stretches.filter((r) => this.seen(r.x, r.y, r.r));
+        if (theme.walk) { for (const r of near) stroke(r.sides, 7.4, '#33353a'); for (const r of near) stroke(r.sides, 7, theme.walk); ctx.setLineDash([0.12, 1.9]); for (const r of near) stroke(r.sides, 7, 'rgba(0,0,0,0.22)'); ctx.setLineDash([]); }
         for (const r of near) stroke(r.sides, 1.2, 'rgba(0,0,0,0.3)');
         ctx.fillStyle = this.pattern(this.art.asphalt);
         for (const r of near) ctx.fill(r.top);
@@ -414,6 +415,7 @@ export class RaceView {
         for (const r of near) stroke(r.edges, 0.22, 'rgba(235,228,205,0.75)');
         for (const r of near) stroke(r.kerbs, 1, '#e8e2d6');
         ctx.setLineDash([2, 2]); for (const r of near) stroke(r.kerbs, 1, '#b5291c'); ctx.setLineDash([]);
+        if (T.def.square) this.zebras();
         this.startLine();
         for (const { b } of this.side) this.chevrons(b);
         // marks on the road
@@ -529,6 +531,18 @@ export class RaceView {
             ctx.translate(g.x, g.y); ctx.rotate(g.angle);
             ctx.strokeStyle = 'rgba(236,229,214,0.7)'; ctx.lineWidth = 0.18;
             ctx.beginPath(); ctx.moveTo(1.6, 1.7); ctx.lineTo(3.3, 1.7); ctx.lineTo(3.3, -1.7); ctx.lineTo(1.6, -1.7); ctx.stroke();
+            ctx.restore();
+        }
+    }
+    // Zebra crossings before and after every street corner.
+    zebras() {
+        const M = this.track.main, { ctx } = this;
+        this.cross ??= (() => { const out = []; let bend = Math.abs(M.at(0).k) > 0.02; for (let s = 0; s < M.length; s += 1) { const now = Math.abs(M.at(s).k) > 0.02; if (now !== bend) out.push(M.at(s + (now ? -5 : 5))); bend = now; } return out; })();
+        ctx.fillStyle = 'rgba(232,228,214,0.62)';
+        for (const q of this.cross) {
+            if (!this.seen(q.x, q.y, 12)) continue;
+            ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(Math.atan2(q.ty, q.tx));
+            for (let v = -M.width / 2 + 1; v < M.width / 2 - 1; v += 1.7) ctx.fillRect(-1.6, v, 3.2, 0.85);
             ctx.restore();
         }
     }

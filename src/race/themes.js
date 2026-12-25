@@ -82,4 +82,12 @@ export const THEMES = {
             return rock(r, ['#8d979e', '#9aa4aa', '#7f888f'], 0.8);
         },
     },
+    city: {
+        ground: '#4b4d50', specks: ['#54565a', '#424448', '#5d5c58', '#3c3e42'], bank: '#8d8c86', water: '#1b4452', wave: '#5a93a0', dirt: '#5e5140', dust: '#8f8a80', walk: '#7b7a76',
+        lamps: [['#ffcf8a', '#ff5fae'], 25], plants: [0.1, ['green', 'bare']], every: 9, row: 5.5, square: true,
+        scatter(r) {
+            const hl = 7 + r() * 7;
+            return { kind: 'house', hl, hw: 6 + r() * 4, extra: { tall: 8 + r() * r() * 22, color: pickOf(r, ['#5b5552', '#6a5a50', '#4c5560', '#6f6b62', '#7a5548', '#505a55']), lit: r() < 0.75 } };
+        },
+    },
 };
