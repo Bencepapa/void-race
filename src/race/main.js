@@ -448,14 +448,30 @@ function drawMotion() { document.body.classList.toggle('still', save.still); $('
 $('motion').addEventListener('click', () => { save.still = !save.still; store(); drawMotion(); still(); });
 // Steel shutters slam, `then` happens behind them, and they part again.
 let busy = false;
-function shutter(then) {
+const BRIEFS = {
+    tanker: { title: 'Konvojtámadás', goal: [['Semmisítsd meg a tankert', '1500 kr'], ['vagy ha már megbénult, maradj szorosan mellette 4 mp-ig, és a tiéd', '2500 kr']], tip: 'A Szerelő javítja a tankert: őt lődd ki először!' },
+    boss: { title: 'Vastrón', goal: [['Győzd le a Vaskirálynőt', '5000 kr']], tip: 'Fél életerő alatt bedühödik. Extrákat csak te vehetsz fel.' },
+};
+function showBrief(b, over) {
+    const box = $('brief'), touch = document.body.classList.contains('touch'), line = (...parts) => { const p = el('p'); p.append(...parts); return p; };
+    const hint = line(el('b', '', 'Irányítás: '), touch ? 'a kart előre tolva teljes gáz, hátra húzva lassítasz, elengedve tartod a tempót.' : 'nyilak vagy WASD, Space: géppuska, E: rakéta.');
+    hint.className = 'hint';
+    box.replaceChildren(el('h2', '', b.title), ...b.goal.map(([t, v]) => line(`${t} – `, el('b', '', v))), line(b.tip), hint, el('p', 'sub', touch ? 'Koppints az induláshoz' : 'Kattints vagy nyomj egy gombot az induláshoz'));
+    box.hidden = false;
+    return new Promise((go) => {
+        const done = (e) => { e?.preventDefault?.(); clearTimeout(timer); over.removeEventListener('click', done); removeEventListener('keydown', done, true); box.hidden = true; go(); }, timer = setTimeout(done, 9000);
+        over.addEventListener('click', done); addEventListener('keydown', done, true);
+    });
+}
+// `brief`: what the job is, on a plate across the closed shutters. A tap goes on.
+function shutter(then, brief = null) {
     if (busy) return;
     audio.start();
-    if (save.still) { then(); return; }
+    if (save.still && !brief) { then(); return; }
     const s = $('shutter'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
     busy = true; music.stop();
     s.showPopover?.(); s.classList.add('busy'); void s.offsetWidth; s.classList.add('shut');
-    wait(310).then(() => { audio.ctx?.resume(); audio.ui('slam'); return wait(110); }).then(then).catch((e) => console.error(e)).then(() => wait(90)).then(() => { s.classList.remove('shut'); return wait(320); })
+    wait(310).then(() => { audio.ctx?.resume(); audio.ui('slam'); return wait(110); }).then(() => brief && showBrief(brief, s)).then(then).catch((e) => console.error(e)).then(() => wait(90)).then(() => { s.classList.remove('shut'); return wait(320); })
         .then(() => { s.classList.remove('busy'); s.hidePopover?.(); busy = false; });
 }
 function quit() { audio.ctx?.resume(); audio.engineOff(); race = view = null; state = 'menu'; drawMenu(); show('menu'); }
@@ -599,7 +615,7 @@ function drawHunt(me) {
     set('target-note', race.capture > 0 ? `elfoglalás: ${Math.round(bar * 100)}%` : race.crippled ? 'megbénult' : '');
     $('target-hp').style.width = `${bar * 100}%`;
     $('target').classList.toggle('take', race.capture > 0);
-    if (!told && race.t > 1) { told = true; say(document.body.classList.contains('touch') ? 'Kar előre: teljes gáz. Hátra: lassítasz. Elengedve tartod a tempót.' : T.def.role === 'boss' ? 'Győzd le a Vaskirálynőt!' : 'A Szerelő javítja a tankert: őt lődd ki először!', 5); }
+    if (!told && race.t > 1) { told = true; say(T.def.role === 'boss' ? 'Győzd le a Vaskirálynőt!' : 'Semmisítsd meg, vagy gyengítsd le és foglald el!', 3); }
 }
 function advance(dt) {
     acc = Math.min(acc + dt, 0.1);
@@ -650,7 +666,7 @@ function earshot(me) {
     });
     return out.sort((x, y) => x.d - y.d).slice(0, 3);
 }
-$('start').addEventListener('click', () => shutter(startRace));
+$('start').addEventListener('click', () => { const h = plan().def.hunt; shutter(startRace, h ? BRIEFS[h === 'boss' ? 'boss' : 'tanker'] : null); });
 $('new-campaign').addEventListener('click', (e) => {
     if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Biztos? A pénz és a fejlesztések elvesznek'; return; }
     delete e.target.dataset.sure; save.camp = newCampaign(); store(); $('stages').close(); drawMenu();
