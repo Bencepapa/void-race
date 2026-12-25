@@ -1,9 +1,12 @@
 # Build the Android app (debug) on every push to main; the APK is under the run's artifacts.
+# A new tag such as v0.9 (or a release made on the website) also gets the APK attached,
+# with the notes from docs/release-0.9.md.
 name: Debug APK
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -22,8 +25,37 @@ jobs:
         with:
           gradle-version: '8.13'
       - run: gradle -p android assembleDebug --no-daemon
+      - name: What was built
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package|^application-label|sdkVersion|uses-permission" || true
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          for f in index.html $(find src concept -type f); do unzip -p "$APK" "assets/$f" | cmp - "$f"; done
+          echo "all game files are inside"
       - uses: actions/upload-artifact@v6
         with:
           name: void-race-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: void-race-debug
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${GITHUB_REF_NAME#v}
+          mv app-debug.apk "void-race-$V.apk"
+          # made by hand on the website, or only the tag was pushed
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Void Race $V" --notes ""
+          gh release edit "$GITHUB_REF_NAME" --title "Void Race $V" --notes-file "docs/release-$V.md"
+          gh release upload "$GITHUB_REF_NAME" "void-race-$V.apk" --clobber
