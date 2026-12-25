@@ -3,6 +3,7 @@
 // things cast shadows away from each light; the scene is multiplied by it.
 // The sun or moon adds long directional shadows, and tall things lean away
 // from the camera like in the old top-down games.
+import { L } from './i18n.js';
 import { v2, fromAngle } from '../vec.js';
 import { drawSprite } from '../sprites.js';
 import { dressed } from './kit.js';
@@ -12,7 +13,12 @@ import { THEMES } from './themes.js';
 const LEAN = 0.012;           // how much height (m) pushes things outwards from the camera
 const LIGHT_SCALE = 1 / 4;    // light map resolution
 const THIN = new Set(['rail', 'tree', 'derrick', 'flare', 'pump']); // light goes through or round these
-const MAX_PARTICLES = 700, MAX_SKIDS = 2600;
+// How much to draw: sharpness (dots per pixel), particles, whose light casts
+// moving shadows (2 = every light, 1 = the player's headlights), light trails.
+const QUALITY = { low: { dpr: 1, parts: 200, shadows: 0, trails: false }, mid: { dpr: 1.5, parts: 400, shadows: 1, trails: true }, high: { dpr: 2, parts: 700, shadows: 2, trails: true } };
+let Q = QUALITY.high;
+export function setQuality(id) { Q = QUALITY[id] ?? QUALITY.high; }
+const MAX_SKIDS = 2600;
 
 export const SKIES = {
     night: { name: 'Éjszaka', ambient: '#323963', sun: { x: 0.55, y: -0.5, a: 0.28 }, lamps: 1, head: 1 },
@@ -196,7 +202,7 @@ export class RaceView {
     }
 
     resize() {
-        const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
+        const dpr = Math.min(devicePixelRatio || 1, Q.dpr), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
         if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
         this.dpr = dpr;
     }
@@ -236,7 +242,7 @@ export class RaceView {
         }
     }
     puff(type, x, y, { v = 0, a = Math.random() * 6.283, life = 0.5, size = 1, grow = 0, vx = 0, vy = 0 } = {}) {
-        if (this.particles.length > MAX_PARTICLES) return;
+        if (this.particles.length > Q.parts) return;
         this.particles.push({ type, x, y, vx: vx + Math.cos(a) * v, vy: vy + Math.sin(a) * v, life, max: life, size, grow, rot: Math.random() * 6 });
     }
 
@@ -792,6 +798,7 @@ export class RaceView {
     }
     // Tail lights smear at speed; nitro leaves a blue streak.
     drawTrails(racers) {
+        if (!Q.trails) return;
         const { ctx } = this;
         ctx.lineCap = 'butt';
         for (const [color, width, boost] of [['255,52,30', 0.26, false], ['90,190,255', 0.6, true]]) for (let band = 0; band < 4; band++) {
@@ -855,7 +862,7 @@ export class RaceView {
             l.sprite = l.lamp ? this.lampSprite(l.lamp) : lightSprite(cone ? 'cone' : 'round', l.color);
             // the lit part in the light's own frame (m): a cone needs no room behind or far aside
             const [u0, u1, v] = cone ? [-l.r * 0.15, l.r, l.r * 0.42] : [-l.r, l.r, l.r];
-            const near = l.shadows ? (l.lamp ? moving : solids).filter((o) => {
+            const near = l.shadows && (Q.shadows === 2 || (Q.shadows === 1 && cone && l.self === this.race.player?.car)) ? (l.lamp ? moving : solids).filter((o) => {
                 if (o === l.self || o.kind === 'tree') return false;
                 const dx = o.body.pos.x - l.x, dy = o.body.pos.y - l.y, R = o.radius, a = dx * c + dy * d, b = -dx * d + dy * c;
                 return a > u0 - R && a < u1 + R && Math.abs(b) < v + R && dx * dx + dy * dy < (l.r + R) ** 2;
@@ -997,7 +1004,7 @@ export class RaceView {
             const [x, y0] = S(rc.car.body.pos), y = y0 - (rc.car.radius * s) / dpr - 8;
             ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x - 21, y, 42, 5);
             ctx.fillStyle = rc.hp / rc.maxHp > 0.35 ? '#e9dfce' : '#ff5a3c'; ctx.fillRect(x - 20, y + 1, 40 * Math.max(0, rc.hp / rc.maxHp), 3);
-            const name = rc.foe ? rc.name : `${rc.place}. ${rc.name}`;
+            const name = rc.foe ? L(rc.name) : `${rc.place}. ${L(rc.name)}`;
             ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3; ctx.strokeText(name, x, y - 4);
             ctx.fillStyle = rc.foe ? rc.color : '#f3ebdb'; ctx.fillText(name, x, y - 4);
         }

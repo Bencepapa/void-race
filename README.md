@@ -3,7 +3,8 @@
 A top-down 2D death race in plain JavaScript, with no build step. Six
 different cars race on seven circuits with alternative routes, ramps, loose
 obstacles and dynamic light and shadow. Win by finishing first, or by being
-the last one running. The interface is in Hungarian (*Halálfutam*).
+the last one running. The interface speaks
+English, German, Italian and Hungarian (*Halálfutam*).
 
 **▶ Play online: <https://bencepapa.github.io/void-race/>**
 
@@ -25,7 +26,7 @@ upgrades.
 | P / M | pause / mute |
 
 On phones and tablets the left thumb steers with a stick (the car goes where you
-point it, or left/right only: pick in the garage) and the right one fires, brakes
+point it, or left/right only: pick in the settings) and the right one fires, brakes
 and drops things. The car accelerates by itself and slows down for sharp bends.
 
 After a crash, a swim or getting lost the car is soon put back on the road, a
@@ -41,12 +42,19 @@ python serve.py
 
 then open <http://localhost:5173>.
 
+## Android
+
+`android/` wraps the same files in a full-screen WebView that works offline and
+asks for no permissions. Every push to `main` builds a debug APK (the *Debug APK*
+workflow, under the run's artifacts); locally: `gradle -p android assembleDebug`.
+
 ## Code
 
 - `src/race/sim.js` – the whole race without any drawing (also runs in Node)
 - `src/race/driver.js` – the opponents
 - `src/race/campaign.js` – the campaign's stages; `foes.js` – the convoy, its escort and the boss
 - `src/race/scene.js` – the menu's road scene, turntable and rusty plates; the title font is Saira Stencil One (OFL, `concept/fonts`)
+- `src/race/i18n.js` – the texts in all four languages (the Hungarian one is the key)
 - `src/race/kit.js` – what each upgrade looks like on a car
 - `src/race/music.js` – the menu's theme, played by code; name a recording in `FILE` to use that instead
 - `src/race/engine.js` – engine sounds and the gearbox (`audio.js` plays them)

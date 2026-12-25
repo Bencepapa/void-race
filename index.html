@@ -78,7 +78,7 @@
         #stage canvas { grid-row: 1 / 4; } #stage strong { font: 400 20px/1.15 var(--title); text-transform: uppercase; } #stage .more { color: var(--yellow); font-weight: 600; }
         #stage .done { left: 5%; right: auto; top: 40%; }
         #stage .prize { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; }
-        header .tools { display: flex; gap: 6px; } header .foot { gap: 8px; } #credits, header button { white-space: nowrap; }
+        header .foot { gap: 8px; } #credits, header button { white-space: nowrap; }
         @media (max-width: 480px) { #credits { font-size: 19px; padding-inline: 14px; } header .plain { padding-inline: 9px; font-size: 12px; } }
         #res-car { display: flex; gap: 14px; align-items: center; border: 2px solid var(--yellow); border-radius: 5px; padding: 10px 14px; margin-top: 12px; } #res-car[hidden] { display: none; } #res-car .pic { max-height: 84px; width: auto !important; } #res-car strong { display: block; font: 400 20px/1.2 var(--title); }
         #cars .card { align-items: center; justify-content: space-between; text-align: center; font-size: 13px; line-height: 1.2; }
@@ -100,7 +100,6 @@
         .buy:hover:enabled, .step:hover:enabled, .plain:hover { background: #4b3726; }
         button:disabled { opacity: .45; cursor: default; }
         output { width: 20px; text-align: center; font-weight: 700; }
-        details { margin: 26px 0 8px; } summary { cursor: pointer; font: 700 20px var(--head); }
         dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 10px 0 0; } dd { margin: 0; color: var(--dim); }
         kbd { font: 700 12px/1 "Segoe UI", system-ui, sans-serif; padding: 3px 6px; border: 1px solid #6a503a; border-radius: 3px; background: #1a130e; }
         .go { position: fixed; inset: auto 0 0; padding: 14px 20px max(14px, env(safe-area-inset-bottom)); background: var(--plate, none), #15100d; border-top: 1px solid #6a503a; box-shadow: 0 -8px 20px #000a; }
@@ -118,7 +117,6 @@
         #place { font: 700 76px/.85 var(--head); } #place-of { font: 700 26px var(--head); color: var(--dim); }
         .times { margin-top: 10px; display: grid; grid-template-columns: auto auto; gap: 0 12px; justify-content: start; } .times span { color: #d9ccb6; }
         #map { width: 170px; height: 115px; display: block; margin-left: auto; background: #15100d99; border-radius: 4px; }
-        #touch-options { display: none; margin-top: 26px; } .touch #touch-options { display: block; }
         #fps { font-size: 12px; line-height: 14px; min-height: 14px; margin-top: -8px; margin-bottom: 3px; white-space: nowrap; }
         #hud button { pointer-events: auto; }
         #pause { margin-top: 6px; background: #15100dcc; border: 1px solid #6a503a; border-radius: 4px; padding: 6px 12px; text-shadow: none; }
@@ -195,6 +193,10 @@
         @media (max-height: 480px) { #brief { padding: 24px 22px 14px; } #brief p { font-size: 15px; margin-bottom: 5px; } #brief .hint { margin-top: 8px; padding-top: 8px; } #brief .sub { margin-top: 6px; } }
         .still #shutter i { transition: none; }
 
+        #settings .row { display: block; margin: 0 0 16px; } #settings .row > span { display: block; margin-bottom: 6px; } #settings .row p { margin: 6px 0 0; } .touch #settings .keys-only, body:not(.touch) #settings .touch-only { display: none; }
+        #settings .flip { display: flex; justify-content: space-between; margin-bottom: 8px; } #settings .flip > span { margin: 0; } #settings .flip + .touch-only, #settings .flip ~ .keys-only { margin-top: 16px; } #settings h2 { outline: none; margin-bottom: 10px; } #set-lang .card { padding-inline: 12px; } #settings dl { margin: 0; }
+        dialog:modal, dialog::backdrop { overscroll-behavior: contain; } dialog::backdrop { overflow: hidden; }
+
         /* ---------- motion: only for those who want it ---------- */
         dialog.box { opacity: 0; transition: opacity .25s ease-out, transform .45s cubic-bezier(.2, 1.35, .4, 1), display .25s, overlay .25s; transition-behavior: allow-discrete; }
         dialog.box[open] { opacity: 1; }
@@ -208,7 +210,7 @@
                 @starting-style { dialog.box[open] { transform: translateY(-110vh) rotate(5deg); } }
                 header::after { animation: belt 2.4s linear infinite; }
                 h1 span { animation: slam .5s cubic-bezier(.2, 1.5, .4, 1) backwards; animation-delay: calc(var(--i) * 55ms + 120ms); }
-                #menu.enter :is(#mode, section, details) { animation: rise .5s cubic-bezier(.2, 1.1, .4, 1) backwards; animation-delay: calc(var(--n, 0) * 70ms + 180ms); }
+                #menu.enter :is(#mode, section) { animation: rise .5s cubic-bezier(.2, 1.1, .4, 1) backwards; animation-delay: calc(var(--n, 0) * 70ms + 180ms); }
                 #menu.enter .go { animation: lift .45s .35s cubic-bezier(.2, 1.2, .4, 1) backwards; }
                 .card { transition: border-color .15s, filter .15s, transform .22s cubic-bezier(.3, 1.8, .5, 1); }
                 .card:has(:checked) { transform: rotate(-1deg) scale(1.02); } .pills .card:has(:checked) { transform: rotate(-1.5deg) scale(1.03); }
@@ -236,6 +238,8 @@
         @media (max-width: 480px) { #stage { padding: 14px 12px; gap: 4px 12px; } #stage strong { font-size: 16px; } .main { padding-inline: 24px; } .go .sub { display: none; } .go .wrap { justify-content: center; } .box { padding: 28px 18px 18px; } .box h2 { font-size: 36px; } td, th { font-size: 13px; } }
         @media (max-height: 480px) { #centre { top: 8%; } .touch #centre { top: 58px; } }
         .touch #big { min-height: 0; } .touch #message { font-size: 17px; } .touch #warn { font-size: 19px; }
+        [data-hunt] #place-of { font-size: 18px; }
+        @media (orientation: portrait) { .touch #centre { top: 200px; } .touch #big { font-size: clamp(34px, 10vw, 104px); } }
         [data-hunt] #centre { top: max(21%, 74px); } .touch[data-hunt] #centre { top: 92px; }
         @media (orientation: portrait) { .touch[data-hunt] #centre { top: 258px; } }
     </style>
@@ -244,7 +248,7 @@
     <canvas id="view" aria-label="Versenypálya"></canvas>
 
     <main id="menu" hidden>
-        <header><canvas id="scene" aria-hidden="true"></canvas><div class="wrap"><h1 aria-label="Halálfutam"></h1><div class="foot"><div id="credits"></div><div class="tools"><button id="music" class="plain" type="button"></button> <button id="motion" class="plain" type="button"></button></div></div></div></header>
+        <header><canvas id="scene" aria-hidden="true"></canvas><div class="wrap"><h1 aria-label="Halálfutam"></h1><div class="foot"><div id="credits"></div><button class="plain settings" type="button">Beállítások</button></div></div></header>
         <div class="wrap">
             <div id="mode" class="pills" role="radiogroup" aria-label="Játékmód"></div>
             <div class="cols">
@@ -261,20 +265,6 @@
                     <section><h2>Induló felszerelés <span class="sub" id="slots"></span></h2><div id="kit"></div></section>
                 </div>
             </div>
-            <section id="touch-options"><h2>Érintős irányítás</h2><div id="stick-mode" class="pills" role="radiogroup" aria-label="Érintős irányítás"></div>
-                <p class="sub" id="stick-about"></p></section>
-            <details><summary>Irányítás</summary>
-                <dl>
-                    <dt><kbd>↑ ↓ ← →</kbd> <kbd>WASD</kbd></dt><dd>vezetés</dd>
-                    <dt><kbd>Space</kbd></dt><dd>géppuska</dd>
-                    <dt><kbd>E</kbd></dt><dd>követő rakéta a bekeretezett ellenfélre</dd>
-                    <dt><kbd>F</kbd> <kbd>Q</kbd></dt><dd>akna, illetve olajfolt magad mögé</dd>
-                    <dt><kbd>Shift</kbd></dt><dd>nitró</dd>
-                    <dt><kbd>C</kbd></dt><dd>kézifék</dd>
-                    <dt><kbd>R</kbd></dt><dd>vissza a pályára</dd>
-                    <dt><kbd>P</kbd> <kbd>M</kbd></dt><dd>szünet, hang</dd>
-                </dl>
-            </details>
         </div>
         <div class="go"><div class="wrap"><div><div id="goal"></div><div class="sub" id="best"></div></div><button id="start" class="main" type="button">Rajt</button></div></div>
     </main>
@@ -303,10 +293,30 @@
         </div>
     </div>
 
-    <dialog id="stages" class="box" aria-labelledby="stages-title"><h2 id="stages-title">Állomások</h2><p class="sub">Amit már elértél, azt bármikor újra megfuthatod.</p>
+    <dialog id="stages" class="box" closedby="any" aria-labelledby="stages-title"><h2 id="stages-title">Állomások</h2><p class="sub">Amit már elértél, azt bármikor újra megfuthatod.</p>
         <div id="stage-list" class="cards" role="radiogroup" aria-label="Állomás"></div>
         <div class="btns"><button id="stages-close" class="main" type="button">Vissza</button><button id="new-campaign" class="plain" type="button">Új kampány</button></div></dialog>
-    <dialog id="paused" class="box" aria-labelledby="pause-title"><h2 id="pause-title">Szünet</h2><div class="btns"><button id="resume" autofocus class="main" type="button">Folytatás</button><button id="restart" class="plain" type="button">Újrakezdés</button><button id="quit" class="plain" type="button">Garázs</button><button class="plain mute" type="button"></button></div></dialog>
+    <dialog id="settings" class="box" closedby="any" aria-labelledby="settings-title"><h2 id="settings-title" tabindex="-1" autofocus>Beállítások</h2>
+        <div class="row"><span>Nyelv</span><div id="set-lang" class="pills" role="radiogroup" aria-label="Nyelv"></div></div>
+        <div class="row"><span>Grafika</span><div id="set-gfx" class="pills" role="radiogroup" aria-label="Grafika"></div><p class="sub" id="gfx-about"></p></div>
+        <div class="row flip"><span>Zene</span><div id="set-music" class="pills" role="radiogroup" aria-label="Zene"></div></div>
+        <div class="row flip"><span>Hang</span><div id="set-sound" class="pills" role="radiogroup" aria-label="Hang"></div></div>
+        <div class="row flip"><span>Menüanimáció</span><div id="set-motion" class="pills" role="radiogroup" aria-label="Menüanimáció"></div></div>
+        <div class="row touch-only"><span>Irányítás</span><div id="stick-mode" class="pills" role="radiogroup" aria-label="Irányítás"></div><p class="sub" id="stick-about"></p></div>
+        <div class="row keys-only"><span>Irányítás</span>
+                <dl>
+                    <dt><kbd>↑ ↓ ← →</kbd> <kbd>WASD</kbd></dt><dd>vezetés</dd>
+                    <dt><kbd>Space</kbd></dt><dd>géppuska</dd>
+                    <dt><kbd>E</kbd></dt><dd>követő rakéta a bekeretezett ellenfélre</dd>
+                    <dt><kbd>F</kbd> <kbd>Q</kbd></dt><dd>akna, illetve olajfolt magad mögé</dd>
+                    <dt><kbd>Shift</kbd></dt><dd>nitró</dd>
+                    <dt><kbd>C</kbd></dt><dd>kézifék</dd>
+                    <dt><kbd>R</kbd></dt><dd>vissza a pályára</dd>
+                    <dt><kbd>P</kbd> <kbd>M</kbd></dt><dd>szünet, hang</dd>
+                </dl>
+        </div>
+        <form method="dialog" class="btns"><button class="main">Kész</button></form></dialog>
+    <dialog id="paused" class="box" aria-labelledby="pause-title"><h2 id="pause-title">Szünet</h2><div class="btns"><button id="resume" autofocus class="main" type="button">Folytatás</button><button id="restart" class="plain" type="button">Újrakezdés</button><button id="quit" class="plain" type="button">Garázs</button><button class="plain settings" type="button">Beállítások</button><button class="plain mute" type="button"></button></div></dialog>
     <dialog id="results" class="box" aria-labelledby="res-title"><h2 id="res-title"></h2><div class="sub" id="res-sub"></div>
         <table><thead><tr><th></th><th>Kocsi</th><th>Idő</th><th>Legjobb kör</th><th>Kilövés</th></tr></thead><tbody id="res-table"></tbody></table>
         <div id="res-money"></div><div id="res-car" hidden></div><p id="res-sum"></p>

@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+
+// The game itself: the very files the web page is made of.
+def web = layout.buildDirectory.dir('web').get().asFile
+def copyWeb = tasks.register('copyWeb', Sync) {
+    from(rootDir.parentFile) { include 'index.html', 'src/**', 'concept/**' }
+    into web
+}
+
+android {
+    namespace 'com.puligames.voidrace'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.puligames.voidrace'
+        minSdk 26
+        targetSdk 35
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName "0.${versionCode}"
+    }
+    // Always the same (public, debug only) key, so a new build installs over the old one.
+    signingConfigs { debug { storeFile file('debug.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets { main { assets.srcDir web } }
+}
+tasks.named('preBuild') { dependsOn copyWeb }
