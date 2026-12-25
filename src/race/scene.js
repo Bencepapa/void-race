@@ -2,6 +2,8 @@
 // its tail, wrecks flying past), a turntable for the chosen car, sparks, and
 // the rusty plates the panels are cut from. Everything is drawn from the
 // game's own pictures.
+import { dressed } from './kit.js';
+
 const TAU = Math.PI * 2;
 const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -40,15 +42,15 @@ export class MenuScene {
         this.pick();
     }
     pick() { const o = this.cars.filter((c) => c !== this.car); this.hunters.forEach((h, i) => (h.car = o[(Math.floor(Math.random() * 3) + i * 3) % o.length])); }
-    setCar(car) { if (car === this.car) return; this.old = this.car; this.car = car; this.change = 0; if (this.hunters.some((h) => h.car === car)) this.pick(); }
+    setCar(car, up) { this.up = up; if (car === this.car) return; this.old = this.car; this.car = car; this.change = 0; if (this.hunters.some((h) => h.car === car)) this.pick(); }
 
-    sprite(car, x, y, a, s) {
-        const { ctx } = this, im = this.art.cars[car.id].live.image, w = car.width * 1.12, l = car.length;
+    sprite(car, x, y, a, s, up) {
+        const { ctx } = this, m = dressed(this.art, car, up), w = car.width * 1.12, l = car.length;
         ctx.save(); ctx.translate(x, y); ctx.rotate(a);
         ctx.fillStyle = 'rgba(20,8,2,0.42)'; ctx.beginPath(); ctx.roundRect(-l / 2 - 0.9, -w / 2 + 0.7, l, w, 0.6); ctx.fill();
         const beam = ctx.createLinearGradient(l / 2, 0, l / 2 + 15, 0); beam.addColorStop(0, `rgba(255,226,160,${s})`); beam.addColorStop(1, 'rgba(255,226,160,0)');
         ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(l / 2 - 0.2, -w * 0.4); ctx.lineTo(l / 2 + 15, -4.6); ctx.lineTo(l / 2 + 15, 4.6); ctx.lineTo(l / 2 - 0.2, w * 0.4); ctx.fill();
-        ctx.rotate(Math.PI / 2); ctx.drawImage(im, -w / 2, -l / 2, w, l); ctx.restore();
+        ctx.rotate(Math.PI / 2); ctx.drawImage(m.image, -m.width / 2, -m.length / 2, m.width, m.length); ctx.restore();
     }
     draw(dt) {
         const { canvas, ctx } = this, W = canvas.clientWidth, H = canvas.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
@@ -93,7 +95,7 @@ export class MenuScene {
         for (const l of this.lines) { l.x += 62 * dt; l.y += l.w * dt; ctx.moveTo(l.x, l.y); ctx.lineTo(l.x - 2.6, l.y); }
         ctx.stroke();
         if (this.old && this.change < 0.6) this.sprite(this.old, this.change * this.change * (right + 20) * 3, mineY, 0, 0.4);
-        this.sprite(this.car, mineX, mineY, mineA, 0.5);
+        this.sprite(this.car, mineX, mineY, mineA, 0.5, this.up);
         // low sun, and the page's own dark at the foot
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         const sun = ctx.createLinearGradient(0, 0, W, 0); sun.addColorStop(0, 'rgba(58,16,8,0.72)'); sun.addColorStop(0.5, 'rgba(150,52,14,0.32)'); sun.addColorStop(1, 'rgba(255,146,40,0.30)');
@@ -106,7 +108,7 @@ export class MenuScene {
 // ---------- the chosen car on a turntable ----------
 export class Turntable {
     constructor(canvas, art) { Object.assign(this, { canvas, art, ctx: canvas.getContext('2d'), a: 0.6, sparks: [], drop: 1 }); }
-    setCar(car, level) { if (this.car && this.car !== car) this.drop = 0; this.car = car; this.level = level; }
+    setCar(car, up) { if (this.car && this.car !== car) this.drop = 0; this.car = car; this.up = up; }
     weld() { for (let i = 0; i < 46; i++) { const a = rnd(0, TAU), v = rnd(40, 190); this.sparks.push({ x: rnd(-16, 16), y: rnd(-16, 16), vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, life: rnd(0.35, 0.9) }); } }
     draw(dt) {
         const { canvas, ctx, car } = this, W = canvas.clientWidth, H = canvas.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
@@ -123,9 +125,9 @@ export class Turntable {
         for (let i = 0; i < 24; i++) { ctx.fillStyle = i % 2 ? '#e8a92a' : '#17110d'; ctx.beginPath(); ctx.arc(0, 0, R - 3, (i / 24) * TAU, ((i + 1) / 24) * TAU); ctx.arc(0, 0, R - 10, ((i + 1) / 24) * TAU, (i / 24) * TAU, true); ctx.fill(); }
         ctx.fillStyle = '#0f0b08'; for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; ctx.beginPath(); ctx.arc(Math.cos(a) * (R - 19), Math.sin(a) * (R - 19), 2.6, 0, TAU); ctx.fill(); }
         // dropped on to it from above
-        const e = this.drop, k = 1 + (1 - e) ** 2 * 0.55, l = R * 1.62 * (car.length / 5.4), w = l * (car.width * 1.12 / car.length);
+        const e = this.drop, k = 1 + (1 - e) ** 2 * 0.55, l = R * 1.42 * (car.length / 5.4), w = l * (car.width * 1.12 / car.length);
         ctx.globalAlpha = Math.min(1, e * 2); ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(-w * 0.46 + 4 * k, -l * 0.48 + 6 * k, w * 0.92, l * 0.96);
-        ctx.imageSmoothingQuality = 'high'; ctx.drawImage(this.art.cars[car.id].live.image, (-w / 2) * k, (-l / 2) * k, w * k, l * k);
+        ctx.imageSmoothingQuality = 'high'; const m = dressed(this.art, car, this.up), z = (l / car.length) * k; ctx.drawImage(m.image, (-m.width / 2) * z, (-m.length / 2) * z, m.width * z, m.length * z);
         ctx.restore();
         ctx.lineWidth = 1.6; ctx.lineCap = 'round';
         this.sparks = this.sparks.filter((s) => (s.life -= dt) > 0);

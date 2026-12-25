@@ -5,6 +5,7 @@
 // from the camera like in the old top-down games.
 import { v2, fromAngle } from '../vec.js';
 import { drawSprite } from '../sprites.js';
+import { dressed } from './kit.js';
 import { GEAR } from './cars.js';
 import { THEMES } from './themes.js';
 
@@ -577,20 +578,10 @@ export class RaceView {
         const p = this.up(b.pos.x, b.pos.y, rc.z * 2.4);
         ctx.save();
         ctx.translate(p.x, p.y); ctx.rotate(b.angle); ctx.scale(k, k);
-        if (rc.ram > 0 && !rc.dead && !rc.foe) {
-            ctx.fillStyle = '#9a958c'; ctx.strokeStyle = '#2a2623'; ctx.lineWidth = 0.06;
-            ctx.beginPath();
-            for (let i = -2; i <= 2; i++) { const y = (i / 2.4) * w; ctx.moveTo(l - 0.15, y + 0.2); ctx.lineTo(l + 0.55, y); ctx.lineTo(l - 0.15, y - 0.2); }
-            ctx.fill(); ctx.stroke();
-        }
-        drawSprite(ctx, this.art.cars[rc.def.id][rc.dead ? 'burnt' : 'live'], l * 2, w * 2 / 0.92);
+        if (rc.foe) drawSprite(ctx, this.art.cars[rc.def.id][rc.dead ? 'burnt' : 'live'], l * 2, w * 2 / 0.92);
+        else { const m = dressed(this.art, rc.def, rc.up, !!rc.dead); drawSprite(ctx, m, m.length, m.width); }
         if (rc.foe && !rc.dead) this.drawGear(rc, l, w);
         if (!rc.dead) {
-            if (!rc.foe) for (const s of [-1, 1]) {
-                const y = s * w * 0.55, kick = rc.firing && rc.gunSide === s ? 0.12 : 0;
-                ctx.fillStyle = '#24211f'; ctx.fillRect(l * 0.3, y - 0.2, 0.75, 0.4);
-                ctx.fillStyle = '#4b4743'; ctx.fillRect(l * 0.3 + 0.6 - kick, y - 0.09, l * 0.7 - 0.2, 0.18);
-            }
             if (rc.rocket > 0 && !rc.foe) {
                 ctx.fillStyle = '#35312c'; ctx.fillRect(-l * 0.35, -0.62, 1.3, 1.24);
                 ctx.fillStyle = '#d9452b';

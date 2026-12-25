@@ -81,7 +81,7 @@ export class Race {
         car.body.angle = spot.angle;
         const hp = Math.round(e.car.hp * (1 + (up.armour ?? 0) * UPGRADES.armour.per));
         const rc = {
-            def: e.car, name: e.car.name, color: e.car.color, isPlayer: !!e.player, foe: !!e.role, slot: e.slot, car, base: { ...car.cfg },
+            def: e.car, name: e.car.name, color: e.car.color, isPlayer: !!e.player, foe: !!e.role, slot: e.slot, up, car, base: { ...car.cfg },
             hp, maxHp: hp, gunMul: 1 + (up.guns ?? 0) * UPGRADES.guns.per, ram: (up.ram ?? 0) * UPGRADES.ram.per,
             ammo: 120 + (kit.ammo ?? 0) * GEAR.ammo.kit, rocket: kit.rocket ?? 0, mine: kit.mine ?? 0, oil: kit.oil ?? 0,
             nitro: Math.min(100, 20 + (kit.nitro ?? 0) * GEAR.nitro.kit), shield: 0,
