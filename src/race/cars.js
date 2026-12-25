@@ -23,11 +23,11 @@ export const UPGRADE_COST = [400, 900, 1800];
 // Kit fitted before the race: KIT_SLOTS pieces of any mix. The same things lie on the track.
 export const KIT_SLOTS = 4;
 export const GEAR = {
-    rocket: { name: 'Követő rakéta', short: 'Rakéta', key: 'E', color: '#ff5a3c', kit: 1, pick: 2 },
-    mine: { name: 'Akna', short: 'Akna', key: 'F', color: '#ffc22e', kit: 1, pick: 2 },
-    oil: { name: 'Olajfolt', short: 'Olaj', key: 'Q', color: '#9a7bff', kit: 1, pick: 2 },
-    nitro: { name: 'Nitró', short: 'Nitró', key: 'Shift', color: '#35c8ff', kit: 50, pick: 60 },
-    ammo: { name: 'Lőszer', short: 'Lőszer', key: 'Space', color: '#e8e2d0', kit: 80, pick: 90 },
+    rocket: { name: 'Követő rakéta', short: 'Rakéta', color: '#ff5a3c', kit: 1, pick: 2 },
+    mine: { name: 'Akna', short: 'Akna', color: '#ffc22e', kit: 1, pick: 2 },
+    oil: { name: 'Olajfolt', short: 'Olaj', color: '#9a7bff', kit: 1, pick: 2 },
+    nitro: { name: 'Nitró', short: 'Nitró', color: '#35c8ff', kit: 50, pick: 60 },
+    ammo: { name: 'Lőszer', short: 'Lőszer', color: '#e8e2d0', kit: 80, pick: 90 },
     repair: { name: 'Javítás', short: 'Javítás', color: '#53e07a', pick: 40 },
     shield: { name: 'Pajzs', short: 'Pajzs', color: '#7fe9ff', pick: 6 },
 };

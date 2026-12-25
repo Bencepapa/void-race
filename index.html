@@ -100,7 +100,6 @@
         .buy:hover:enabled, .step:hover:enabled, .plain:hover { background: #4b3726; }
         button:disabled { opacity: .45; cursor: default; }
         output { width: 20px; text-align: center; font-weight: 700; }
-        dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 10px 0 0; } dd { margin: 0; color: var(--dim); }
         kbd { font: 700 12px/1 "Segoe UI", system-ui, sans-serif; padding: 3px 6px; border: 1px solid #6a503a; border-radius: 3px; background: #1a130e; }
         .go { position: fixed; inset: auto 0 0; padding: 14px 20px max(14px, env(safe-area-inset-bottom)); background: var(--plate, none), #15100d; border-top: 1px solid #6a503a; box-shadow: 0 -8px 20px #000a; }
         .go .wrap { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
@@ -194,7 +193,7 @@
         .still #shutter i { transition: none; }
 
         #settings .row { display: block; margin: 0 0 16px; } #settings .row > span { display: block; margin-bottom: 6px; } #settings .row p { margin: 6px 0 0; } .touch #settings .keys-only, body:not(.touch) #settings .touch-only { display: none; }
-        #settings .flip { display: flex; justify-content: space-between; margin-bottom: 8px; } #settings .flip > span { margin: 0; } #settings .flip + .touch-only, #settings .flip ~ .keys-only { margin-top: 16px; } #settings h2 { outline: none; margin-bottom: 10px; } #set-lang .card { padding-inline: 12px; } #settings dl { margin: 0; }
+        #settings .flip { display: flex; justify-content: space-between; margin-bottom: 8px; } #settings .flip > span { margin: 0; } #settings .flip + .touch-only, #settings .flip ~ .keys-only { margin-top: 16px; } #settings h2 { outline: none; margin-bottom: 10px; } #set-lang .card { padding-inline: 12px; } #keys { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; } #keys .key { min-width: 92px; padding: 6px 10px; font-size: 14px; } #keys .key.wait { border-color: var(--yellow); color: var(--yellow); } #settings #keys-note { min-height: 1.4em; margin: 0 0 8px; } #keys-reset { padding: 7px 14px; margin-top: 8px; }
         dialog:modal, dialog::backdrop { overscroll-behavior: contain; } dialog::backdrop { overflow: hidden; }
 
         /* ---------- motion: only for those who want it ---------- */
@@ -304,16 +303,7 @@
         <div class="row flip"><span>Menüanimáció</span><div id="set-motion" class="pills" role="radiogroup" aria-label="Menüanimáció"></div></div>
         <div class="row touch-only"><span>Irányítás</span><div id="stick-mode" class="pills" role="radiogroup" aria-label="Irányítás"></div><p class="sub" id="stick-about"></p></div>
         <div class="row keys-only"><span>Irányítás</span>
-                <dl>
-                    <dt><kbd>↑ ↓ ← →</kbd> <kbd>WASD</kbd></dt><dd>vezetés</dd>
-                    <dt><kbd>Space</kbd></dt><dd>géppuska</dd>
-                    <dt><kbd>E</kbd></dt><dd>követő rakéta a bekeretezett ellenfélre</dd>
-                    <dt><kbd>F</kbd> <kbd>Q</kbd></dt><dd>akna, illetve olajfolt magad mögé</dd>
-                    <dt><kbd>Shift</kbd></dt><dd>nitró</dd>
-                    <dt><kbd>C</kbd></dt><dd>kézifék</dd>
-                    <dt><kbd>R</kbd></dt><dd>vissza a pályára</dd>
-                    <dt><kbd>P</kbd> <kbd>M</kbd></dt><dd>szünet, hang</dd>
-                </dl>
+            <p class="sub" id="keys-note" role="status"></p><div id="keys"></div><button id="keys-reset" class="plain" type="button">Alapbillentyűk vissza</button>
         </div>
         <form method="dialog" class="btns"><button class="main">Kész</button></form></dialog>
     <dialog id="paused" class="box" aria-labelledby="pause-title"><h2 id="pause-title">Szünet</h2><div class="btns"><button id="resume" autofocus class="main" type="button">Folytatás</button><button id="restart" class="plain" type="button">Újrakezdés</button><button id="quit" class="plain" type="button">Garázs</button><button class="plain settings" type="button">Beállítások</button><button class="plain mute" type="button"></button></div></dialog>

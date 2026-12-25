@@ -13,6 +13,7 @@ import { STAGES, newCampaign, hasCar } from './campaign.js';
 import { MenuScene, Turntable, plateTexture } from './scene.js';
 import { Music } from './music.js';
 import { RaceAudio } from './audio.js';
+import { ACTIONS, binds, actionOf, isDefault, loadKeys, allowed, bind, learn, readLayout, keyName, firstKey } from './keys.js';
 import { L, LANGS, lang, num, guess, readPage, setLang, missing } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,12 +27,12 @@ const clock = (t) => (t == null ? '–:––.––' : `${Math.floor(t / 60)}:$
 const money = (n) => `${num(n)} kr`;
 
 // ---------- saved garage ----------
-const save = { credits: 600, car: 'wolf', track: 'docks', light: null, laps: 3, skill: 'normal', kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 }, up: {}, best: {}, muted: false, music: true, stick: 'point', mode: 'camp', camp: newCampaign(), lang: null, gfx: 'high', still: matchMedia('(prefers-reduced-motion: reduce)').matches };
+const save = { credits: 600, car: 'wolf', track: 'docks', light: null, laps: 3, skill: 'normal', kit: { rocket: 1, mine: 1, oil: 1, nitro: 1 }, up: {}, best: {}, muted: false, music: true, stick: 'point', mode: 'camp', camp: newCampaign(), lang: null, gfx: 'high', keys: null, still: matchMedia('(prefers-reduced-motion: reduce)').matches };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {}); } catch { /* first visit, or storage is off */ }
 if (!CARS.some((c) => c.id === save.car)) save.car = 'wolf';
 if (!TRACKS.some((t) => t.id === save.track)) save.track = 'docks';
 save.lang ??= guess();
-readPage(); setLang(save.lang); setQuality(save.gfx);
+readPage(); setLang(save.lang); setQuality(save.gfx); loadKeys(save.keys);
 const store = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* not fatal */ } };
 // a campaign from before cars had to be won keeps the ones it used
 if (!save.camp.cars) save.camp.cars = CARS.map((c) => c.id).filter((id) => id === save.camp.car || Object.values(save.camp.up?.[id] ?? {}).some((n) => n > 0));
@@ -167,9 +168,42 @@ function drawSettings() {
     sw('set-music', save.music, (v) => { save.music = v === 'on'; store(); playMusic(); });
     sw('set-sound', !save.muted, mute);
     sw('set-motion', !save.still, (v) => { save.still = v === 'off'; store(); document.body.classList.toggle('still', save.still); still(); });
-    about();
+    about(); drawKeys();
 }
-function openSettings() { audio.start(); audio.ui('tick'); drawSettings(); $('settings').showModal(); }
+// ---------- the keyboard ----------
+let waiting = null; // the place that is to get the next key: [action, slot]
+function drawKeys(note) {
+    const bare = Object.keys(ACTIONS).filter((a) => !binds[a].some((c) => c)).map((a) => L(ACTIONS[a][0]));
+    $('keys').replaceChildren(...Object.entries(ACTIONS).flatMap(([a, [name]]) => [el('span', '', L(name)), ...[0, 1].map((slot) => {
+        const on = waiting?.[0] === a && waiting[1] === slot, b = el('button', `plain key${on ? ' wait' : ''}`, on ? '…' : keyName(binds[a][slot]));
+        b.type = 'button'; b.dataset.key = a + slot;
+        b.setAttribute('aria-label', L('{0}, {1}. billentyű: {2}', L(name), slot + 1, b.textContent));
+        b.addEventListener('click', () => { waiting = [a, slot]; drawKeys(); $('keys').querySelector('.wait').focus(); });
+        return b;
+    })]));
+    $('keys-note').textContent = waiting ? note ?? L('Nyomd meg az új billentyűt. Esc: mégse, Delete: törlés.') : [note, bare.length ? L('Ehhez most nincs billentyű: {0}.', bare.join(', ')) : ''].filter(Boolean).join(' ') || L('Kattints egy gombra, és nyomd meg az új billentyűt.');
+    $('keys-reset').disabled = isDefault();
+    for (const k in hudGear) hudGear[k].key.textContent = firstKey(k);
+}
+function keysDone(note) {
+    const at = waiting && waiting.join('');
+    waiting = null; save.keys = isDefault() ? null : binds; store(); drawKeys(note);
+    if (at) $('keys').querySelector(`[data-key="${at}"]`).focus();
+}
+// first in line, so that the key does nothing else
+let taken = null;
+addEventListener('keydown', (e) => {
+    if (!waiting || e.isComposing) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat) return;
+    learn(e); taken = e.code;
+    if (e.code === 'Escape') keysDone();
+    else if (e.code === 'Delete') { bind(...waiting, null); keysDone(); }
+    else if (!allowed(e.code)) drawKeys(L('Ez a billentyű nem használható. Nyomj egy másikat.'));
+    else { const from = bind(...waiting, e.code); audio.ui('tick'); keysDone(from ? L('Innen átkerült: {0}.', L(ACTIONS[from][0])) : null); }
+}, true);
+addEventListener('keyup', (e) => { if (e.code === taken) { taken = null; e.preventDefault(); } }, true); // Space must not press the button
+function openSettings() { audio.start(); audio.ui('tick'); waiting = null; drawSettings(); readLayout()?.then(() => { if (!waiting) drawKeys(); }); $('settings').showModal(); }
 function speak(id) {
     save.lang = id; store(); setLang(id);
     title(); drawSettings(); drawMute();
@@ -177,6 +211,9 @@ function speak(id) {
     if (state === 'menu') drawMenu();
     else { lapName(); $('message').textContent = ''; $('feed').replaceChildren(); drawHud(0); }
 }
+$('settings').addEventListener('close', () => { waiting = null; });
+$('settings').addEventListener('pointerdown', (e) => { if (waiting && !e.target.closest('.key')) { waiting = null; drawKeys(); } });
+$('keys-reset').addEventListener('click', () => { loadKeys(null); keysDone(); });
 function title() {
     const h = document.querySelector('h1');
     h.replaceChildren(...[...L('Halálfutam').toUpperCase()].map((c, i) => { const s = el('span', '', c === ' ' ? '\u00a0' : c); s.style.setProperty('--i', i); s.setAttribute('aria-hidden', 'true'); return s; }));
@@ -327,21 +364,21 @@ function drawKit() {
 
 // ---------- controls ----------
 const held = new Set(), touch = new Set();
-const KEYS = {
-    ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-    Space: 'gun', KeyE: 'rocket', KeyF: 'mine', KeyQ: 'oil', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyC: 'hand',
-};
 addEventListener('keydown', (e) => {
     if (state === 'menu' || state === 'results' || $('settings').open) return;
+    learn(e);
+    const act = actionOf(e.code);
     if (e.code === 'Escape' && state === 'paused') return; // the dialog closes itself
-    if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) pause(state === 'race'); e.preventDefault(); return; }
-    if (state !== 'race') return;
-    if (e.code === 'KeyR' && !e.repeat) rescue();
-    if (e.code === 'KeyM' && !e.repeat) mute();
-    if (KEYS[e.code]) { held.add(KEYS[e.code]); e.preventDefault(); }
+    if (e.code === 'Escape' || act === 'pause') { if (!e.repeat) pause(state === 'race'); e.preventDefault(); return; }
+    if (state !== 'race' || !act) return;
+    if (act === 'rescue') { if (!e.repeat) rescue(); } else if (act === 'mute') { if (!e.repeat) mute(); } else held.add(act);
+    e.preventDefault();
 });
-addEventListener('keyup', (e) => held.delete(KEYS[e.code]));
-addEventListener('blur', () => { held.clear(); letGo(); if (state === 'race') pause(true); });
+// an action with two keys goes on while either is down
+const down = new Set();
+addEventListener('keydown', (e) => down.add(e.code), true);
+addEventListener('keyup', (e) => { down.delete(e.code); const act = actionOf(e.code); if (act && !binds[act].some((c) => down.has(c))) held.delete(act); });
+addEventListener('blur', () => { held.clear(); down.clear(); letGo(); if (state === 'race') pause(true); });
 function rescue() { const me = race?.player; if (state === 'race' && race.t > 0 && me && !me.dead && !me.finished) race.rescue(me); }
 $('rescue').addEventListener('click', rescue);
 
@@ -482,7 +519,7 @@ const BRIEFS = {
 };
 function showBrief(b, over) {
     const box = $('brief'), touch = document.body.classList.contains('touch'), line = (...parts) => { const p = el('p'); p.append(...parts); return p; };
-    const hint = line(el('b', '', L('Irányítás: ')), L(touch ? 'a kart előre tolva teljes gáz, hátra húzva lassítasz, elengedve tartod a tempót.' : 'nyilak vagy WASD, Space: géppuska, E: rakéta.'));
+    const hint = line(el('b', '', L('Irányítás: ')), touch ? L('a kart előre tolva teljes gáz, hátra húzva lassítasz, elengedve tartod a tempót.') : L('{0}: vezetés, {1}: géppuska, {2}: rakéta.', ['up', 'down', 'left', 'right'].map(firstKey).join(' '), firstKey('gun'), firstKey('rocket')));
     hint.className = 'hint';
     box.replaceChildren(el('h2', '', L(b.title)), ...b.goal.map(([t, v]) => line(`${L(t)} – `, el('b', '', money(v)))), line(L(b.tip)), hint, el('p', 'sub', L(touch ? 'Koppints az induláshoz' : 'Kattints vagy nyomj egy gombot az induláshoz')));
     box.hidden = false;
@@ -574,9 +611,10 @@ function finishRace() {
 const hudGear = {};
 for (const k of ['rocket', 'mine', 'oil']) {
     const d = el('div', 'gear'), n = el('b', '', '0');
-    d.append(icon(k, 26), n, el('kbd', '', GEAR[k].key));
+    const key = el('kbd', '', firstKey(k));
+    d.append(icon(k, 26), n, key);
     $('gear').append(d);
-    hudGear[k] = { d, n };
+    hudGear[k] = { d, n, key };
 }
 const padGear = {}, padNitro = document.querySelector('[data-act="nitro"]'); // the same counts on the touch buttons
 for (const k of ['rocket', 'mine', 'oil']) {
@@ -751,5 +789,6 @@ function back() {
     if (open) open.close(); else if (state === 'race') pause(true); else if (state === 'paused') pause(false); else if (state === 'results') quit(); else return false;
     return true;
 }
+readLayout()?.then(() => { if (!waiting) drawKeys(); });
 // for the app, and for testing from the console
 window.deathrace = { back, missing,  get race() { return race; }, get view() { return view; }, step: (dt) => step(dt), auto: (on) => (autopilot = on) };
