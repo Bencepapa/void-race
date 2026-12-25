@@ -8,7 +8,7 @@ import { SpatialGrid } from '../spatial.js';
 import { rng } from '../level.js';
 import { pickWeighted } from '../vehicles.js';
 import { raceConfig, UPGRADES, GEAR, ITEM_MIX } from './cars.js';
-import { DIRT, OFF, WATER, locate, loose } from './track.js';
+import { DIRT, OFF, WATER, SNOW, ICE, GRIP, locate, loose } from './track.js';
 import { RaceDriver } from './driver.js';
 import { FOES, FoeDriver, CRIPPLED, CAPTURE_TIME } from './foes.js';
 
@@ -182,14 +182,17 @@ export class Race {
             return;
         }
         // ---- surface ----
-        let grip = 1, drag = 1;
+        let grip = GRIP[rc.surf], drag = 1, pull = 1, stop = 1; // pull, stop: engine and brakes
         const tyres = base.lateralDamping / base.mass / 2.9; // better tyres also help off the road
-        if (rc.surf === DIRT) { grip = 0.78; drag = 1.12; }
-        if (rc.surf === OFF) { grip = 0.68; drag = 2.6 / Math.max(0.9, tyres); }
+        if (rc.surf === DIRT) drag = 1.12;
+        if (rc.surf === OFF) drag = 2.6 / Math.max(0.9, tyres);
+        if (rc.surf === SNOW) { pull = 0.92; stop = 0.75; }
+        if (rc.surf === ICE) { pull = 0.7; stop = 0.35; }
         if (rc.slick > 0) grip *= 0.13;
         car.cfg.lateralDamping = base.lateralDamping * grip;
         car.cfg.rollingDamping = base.rollingDamping * drag;
-        car.cfg.engineForce = base.engineForce * (rc.boosting ? 1.55 : 1) * (rc.ai.boost ?? 1);
+        car.cfg.brakeForce = base.brakeForce * stop;
+        car.cfg.engineForce = base.engineForce * pull * (rc.boosting ? 1.55 : 1) * (rc.ai.boost ?? 1);
         car.update({ throttle: input.throttle, steer: input.steer, handbrake: !!input.handbrake }, dt);
         if (rc.burn > 0) { rc.burn -= dt; this.hurt(rc, 9 * dt, rc.burnBy, 'tűz', true); }
     }
@@ -286,6 +289,7 @@ export class Race {
             const dv = len(sub(c.body.vel, before.get(c)));
             if (dv > 4) this.emit('knock', { kind: c.kind, x: c.body.pos.x, y: c.body.pos.y, dv });
             if (c.kind === 'barrel' && dv > 9) this.fuse(c, 0.05);
+            else if (c.kind === 'bomb' && dv > 1.2 && !c.fused) { this.emit('tick', { x: c.body.pos.x, y: c.body.pos.y }); this.fuse(c, 1.1); } // knocked awake
             else if (c.kind === 'crate' && dv > 13) gone.add(c);
         }
         for (const c of gone) this.smash(c);
@@ -297,7 +301,7 @@ export class Race {
     hitClutter(c, dmg, by) {
         c.hp -= dmg;
         if (c.hp > 0) return;
-        if (c.kind === 'barrel') { c.by = by; this.fuse(c, 0); } else this.smash(c);
+        if (c.kind === 'barrel' || c.kind === 'bomb') { c.by = by; c.fused = false; this.fuse(c, 0); } else this.smash(c);
     }
     // Something about to go off (chain reactions run a moment apart).
     fuse(thing, delay) { if (!thing.fused) { thing.fused = true; this.fuses.push({ thing, at: this.t + delay }); } }
@@ -356,7 +360,7 @@ export class Race {
         for (const c of this.clutter) {
             const f = push(c, 14);
             if (!f || c.fused) continue;
-            if (c.kind === 'barrel') { c.by = by; this.fuse(c, 0.12 + this.rand() * 0.15); } else if (f > 0.7 && c.kind === 'crate') this.fuse(c, 0);
+            if (c.kind === 'barrel' || c.kind === 'bomb') { c.by = by; this.fuse(c, 0.12 + this.rand() * 0.15); } else if (f > 0.7 && c.kind === 'crate') this.fuse(c, 0);
         }
         for (const m of this.mines) if (Math.hypot(m.x - x, m.y - y) < radius) this.fuse(m, 0.15);
         for (const o of this.oils) if (!o.fire && Math.hypot(o.x - x, o.y - y) < radius + o.r) { o.fire = 7; o.fireBy = by; this.emit('ignite', { x: o.x, y: o.y }); }
@@ -505,6 +509,11 @@ export class Race {
             else if (thing.kind === 'barrel') {
                 this.clutter = this.clutter.filter((c) => c !== thing);
                 this.explode(thing.body.pos.x, thing.body.pos.y, 24, 6.5, thing.by ?? null);
+            } else if (thing.kind === 'bomb') {
+                if (!this.clutter.includes(thing)) continue;
+                this.clutter = this.clutter.filter((c) => c !== thing);
+                this.emit('nuke', { x: thing.body.pos.x, y: thing.body.pos.y });
+                this.explode(thing.body.pos.x, thing.body.pos.y, 40, 16, thing.by ?? null);
             } else {
                 this.mines = this.mines.filter((m) => m !== thing);
                 this.explode(thing.x, thing.y, 34, 5.5, thing.by);

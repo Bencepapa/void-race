@@ -108,6 +108,8 @@ export class RaceAudio {
             case 'shot': if (this.rare('shot', 0.05)) this.burst({ freq: 2600, to: 500, dur: 0.09, vol: 0.26 * near }); break;
             case 'spark': if (this.rare('spark', 0.07)) this.tone({ freq: 1900 + Math.random() * 1400, to: 900, type: 'triangle', dur: 0.05, vol: 0.06 * near }); break;
             case 'explosion': this.burst({ freq: 900, to: 45, dur: 1.1, vol: 0.95 * near }); this.tone({ freq: 95, to: 28, type: 'sine', dur: 0.7, vol: 0.7 * near }); break;
+            case 'nuke': this.burst({ freq: 420, to: 24, dur: 2.6, vol: 1.1 * near }); this.tone({ freq: 60, to: 18, type: 'sine', dur: 2.2, vol: 0.95 * near }); break;
+            case 'tick': for (let i = 0; i < 5; i++) this.tone({ freq: 1500, dur: 0.05, vol: 0.2 * near, delay: i * 0.2 }); break;
             case 'rocket': this.burst({ freq: 500, to: 2600, type: 'bandpass', dur: 0.7, vol: 0.5 * near }); break;
             case 'bump': if (this.rare('bump', 0.12)) this.burst({ freq: 500 + e.dv * 40, to: 90, dur: 0.18, vol: Math.min(0.7, e.dv * 0.06) * near }); break;
             case 'knock': if (this.rare('knock', 0.06)) this.tone({ freq: e.kind === 'barrel' ? 210 : 130, to: 70, type: 'triangle', dur: 0.12, vol: 0.3 * near }); break;

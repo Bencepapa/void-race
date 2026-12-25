@@ -146,8 +146,9 @@ export class RaceView {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d', { alpha: false });
         this.race = race; this.track = race.track; this.art = art;
-        this.sky = SKIES[skyId]; this.skyId = skyId;
         this.theme = THEMES[race.track.def.theme];
+        this.sky = SKIES[skyId]; this.skyId = skyId;
+        if (skyId === 'day' && this.theme.day) this.sky = { ...this.sky, ambient: this.theme.day, sun: { ...this.sky.sun, a: 0.2 } }; // behind the ash
         this.groundTile = groundTile(this.theme);
         this.lightMap = canvasOf(8, 8); this.lightCtx = this.lightMap.getContext('2d');
         this.shade = canvasOf(8, 8); this.shadeCtx = this.shade.getContext('2d');
@@ -156,6 +157,7 @@ export class RaceView {
         this.t = 0;
         this.trails = new Map(); this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
         this.particles = []; this.skids = []; this.skidAt = 0; this.lastSkid = new Map();
+        this.rings = []; this.flakes = null;
         this.scorch = []; this.flashes = []; this.tracers = [];
         this.buildPaths();
     }
@@ -190,6 +192,7 @@ export class RaceView {
         const box = (pts, m) => { const X = pts.map((p) => p.x), Y = pts.map((p) => p.y); return { x0: Math.min(...X) - m, x1: Math.max(...X) + m, y0: Math.min(...Y) - m, y1: Math.max(...Y) + m }; };
         const poly = (path, get, n, close) => { for (let i = 0; i < n; i++) { const q = get(i); i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y); } if (close) path.closePath(); };
         this.side = T.branches.map((b) => { const p = new Path2D(); poly(p, (i) => b.pts[i], b.pts.length); return { p, b, box: box(b.pts, b.width) }; });
+        this.iced = T.ice.map((row) => { const p = new Path2D(); for (const q of row) { p.moveTo(q.x + q.r, q.y); p.arc(q.x, q.y, q.r, 0, 6.2832); } return { p, row, box: box(row, 7) }; });
         this.waters = T.water.map((w) => { const p = new Path2D(); const q = w.pts.map(([x, y]) => v2(x, y));
             poly(p, (i) => q[i], q.length);
             const waves = [-0.4, -0.26, -0.12, 0.03, 0.17, 0.3, 0.42].map((k) => {
@@ -217,6 +220,13 @@ export class RaceView {
                 break;
             case 'spark':
                 for (let i = 0; i < (e.metal ? 4 : 2); i++) puff(e.metal ? 'spark' : 'chip', e.x, e.y, { v: 8 + R() * 9, life: 0.2 + R() * 0.2, size: 0.12 });
+                break;
+            case 'nuke':
+                this.flashes.push({ x: e.x, y: e.y, r: 95, color: '#fff3c4', life: 0.9, max: 0.9 });
+                this.rings.push({ x: e.x, y: e.y, life: 0.8 });
+                for (let i = 0; i < 26; i++) puff('fire', e.x, e.y, { size: 2.5 + R() * 3, v: 6 + R() * 26, life: 0.5 + R() * 0.7, grow: 5 });
+                for (let i = 0; i < 20; i++) puff('smoke', e.x, e.y, { size: 3 + R() * 3, v: R() * 12, life: 2 + R() * 1.6, grow: 2.4 });
+                this.cam.shake = 1.9;
                 break;
             case 'explosion': {
                 this.flashes.push({ x: e.x, y: e.y, r: 34, color: '#ffb066', life: 0.55, max: 0.55, shadows: true });
@@ -272,7 +282,7 @@ export class RaceView {
             if (rc.boosting) for (const s of [-1, 1]) this.puff('nitro', b.pos.x - f.x * car.halfL - f.y * s * 0.5, b.pos.y - f.y * car.halfL + f.x * s * 0.5, { size: 0.5, a: b.angle + Math.PI, v: 9, life: 0.12, vx: b.vel.x, vy: b.vel.y });
             if (!rc.air && speed > 9 && rc.surf !== 1 && chance(speed * 1.1)) this.puff('dust', b.pos.x - f.x * car.halfL, b.pos.y - f.y * car.halfL, { size: 0.8, v: 1.6, life: 0.8, grow: 2.2 });
             for (const w of car.wheels) {
-                const mark = !w.front && !rc.air && rc.surf === 1 && (w.skidding || rc.slick > 0) && speed > 3, last = this.lastSkid.get(w);
+                const mark = !w.front && !rc.air && (rc.surf === 1 || rc.surf === 4) && (w.skidding || rc.slick > 0) && speed > 3, last = this.lastSkid.get(w);
                 if (!mark) { this.lastSkid.delete(w); continue; }
                 if (!last) { this.lastSkid.set(w, w.world); continue; }
                 if (Math.hypot(w.world.x - last.x, w.world.y - last.y) < 0.7) continue;
@@ -294,6 +304,8 @@ export class RaceView {
         this.particles = this.particles.filter((p) => p.life > 0);
         for (const f of this.flashes) f.life -= dt;
         this.flashes = this.flashes.filter((f) => f.life > 0);
+        for (const f of this.rings) f.life -= dt;
+        this.rings = this.rings.filter((f) => f.life > 0);
         this.cam.shake = Math.max(0, this.cam.shake - dt * 2.6);
     }
 
@@ -344,6 +356,7 @@ export class RaceView {
         this.lighting(statics, clutter, racers);
         ctx.setTransform(...this.tf);
         this.drawGlow(statics, racers);
+        this.drawSnow(dt);
         this.drawSpeed(focus, rush);
         this.drawLabels(racers, focus);
     }
@@ -367,8 +380,11 @@ export class RaceView {
                 stroke(p, b.width, theme.dirt);
                 stroke(p, b.width * 0.62, 'rgba(60,34,16,0.22)');
                 stroke(p, b.width * 0.24, theme.dirt);
+            } else if (b.kind === 'ice') { stroke(p, b.width + 1.2, 'rgba(70,84,96,0.35)'); stroke(p, b.width, theme.dirt); stroke(p, b.width * 0.5, 'rgba(230,238,244,0.35)');
             } else { stroke(p, b.width + 0.8, '#8d8c86'); stroke(p, b.width, '#4a4d52'); }
         }
+        for (const l of T.lakes) this.drawLake(l);
+        for (const c of T.pits) if (this.seen(c.x, c.y, c.r * 1.6)) this.drawCrater(c, 0.75);
         ctx.lineCap = 'butt';
         for (const { p, w, waves, box } of this.waters) {
             if (!this.inView(box)) continue;
@@ -385,6 +401,15 @@ export class RaceView {
         ctx.fillStyle = this.pattern(this.art.asphalt);
         for (const r of near) ctx.fill(r.top);
         if (theme.film) { ctx.fillStyle = theme.film; for (const r of near) ctx.fill(r.top); }
+        for (const { p, row, box } of this.iced) {
+            if (!this.inView(box)) continue;
+            stroke(p, 0.5, 'rgba(238,247,252,0.8)');
+            ctx.fillStyle = '#7fa6bd'; ctx.fill(p); ctx.save(); ctx.clip(p);
+            ctx.strokeStyle = 'rgba(235,248,255,0.55)'; ctx.lineWidth = 0.3; ctx.beginPath(); // the shine
+            for (const q of row) { ctx.moveTo(q.x - 2.6, q.y - 1.6); ctx.lineTo(q.x + 1.2, q.y + 2.2); }
+            ctx.stroke(); ctx.restore();
+        }
+        for (const c of T.craters) if (this.seen(c.x, c.y, c.r * 1.6)) this.drawCrater(c, 1);
         ctx.setLineDash([3, 5]); for (const r of near) stroke(r.mid, 0.24, 'rgba(238,228,200,0.55)'); ctx.setLineDash([]);
         for (const r of near) stroke(r.edges, 0.22, 'rgba(235,228,205,0.75)');
         for (const r of near) stroke(r.kerbs, 1, '#e8e2d6');
@@ -403,6 +428,66 @@ export class RaceView {
         }
         for (const o of this.race.oils) if (this.seen(o.x, o.y, 5)) this.drawOil(o);
         for (const r of T.ramps) if (this.seen(r.x, r.y, 8)) this.drawRamp(r);
+    }
+    drawLake(l) {
+        if (!this.seen(l.x, l.y, l.rx + 3)) return;
+        const { ctx } = this;
+        ctx.save(); ctx.translate(l.x, l.y);
+        ctx.beginPath(); ctx.ellipse(0, 0, l.rx, l.ry, 0, 0, 6.2832); ctx.lineWidth = 3; ctx.strokeStyle = '#d5dde2'; ctx.stroke();
+        ctx.fillStyle = '#7da3b8'; ctx.fill(); ctx.clip();
+        ctx.lineWidth = 0.18; ctx.strokeStyle = 'rgba(236,247,253,0.75)'; ctx.beginPath(); // cracks
+        for (let i = 0; i < 11; i++) { let x = Math.sin(i * 2.4) * l.rx * 0.2, y = Math.cos(i * 3.1) * l.ry * 0.2, a = i * 0.571; ctx.moveTo(x, y); for (let k = 0; k < 7; k++) { a += Math.sin(i * 7.3 + k * 4.1) * 0.55; x += Math.cos(a) * l.rx * 0.17; y += Math.sin(a) * l.ry * 0.17; ctx.lineTo(x, y); } }
+        ctx.stroke();
+        ctx.lineWidth = 0.7; ctx.strokeStyle = 'rgba(235,248,255,0.28)'; ctx.beginPath();
+        for (let x = -l.rx; x < l.rx; x += 9) { ctx.moveTo(x, -6 + Math.sin(x) * 14); ctx.lineTo(x + 6, 2 + Math.sin(x) * 14); }
+        ctx.stroke(); ctx.restore();
+    }
+    drawCrater(c, a) {
+        const { ctx } = this, r = c.r, ring = (k, color, dx = 0) => { ctx.fillStyle = color; ctx.beginPath(); for (let i = 0; i < 18; i++) { const t = i * 0.349, q = r * k * (1 + 0.09 * Math.sin(t * 4 + c.x) + 0.05 * Math.sin(t * 7 + c.y)); ctx.lineTo(c.x + Math.cos(t) * q + dx, c.y + Math.sin(t) * q - dx); } ctx.closePath(); ctx.fill(); };
+        ctx.globalAlpha = a;
+        ring(1.4, 'rgba(58,50,44,0.4)'); ring(1.12, '#6d655c'); ring(0.86, '#3b342e'); ring(0.55, '#211c18', r * 0.08);
+        ctx.globalAlpha = 1;
+    }
+    // A bomb that never went off. Nose = +x, `l` half its length.
+    drawBomb(l, color = '#5d6844') {
+        const { ctx } = this, w = l * 0.36;
+        ctx.fillStyle = '#39402b'; ctx.beginPath(); ctx.moveTo(-l * 0.5, 0); ctx.lineTo(-l, -w * 1.35); ctx.lineTo(-l * 1.05, 0); ctx.lineTo(-l, w * 1.35); ctx.closePath(); ctx.fill();
+        const g = ctx.createLinearGradient(0, -w, 0, w); g.addColorStop(0, shade(color, -0.45)); g.addColorStop(0.6, shade(color, 0.22)); g.addColorStop(1, shade(color, -0.3));
+        ctx.fillStyle = g; ctx.strokeStyle = '#23281a'; ctx.lineWidth = l * 0.045;
+        ctx.beginPath(); ctx.moveTo(-l * 0.92, -w * 0.3); ctx.quadraticCurveTo(-l * 0.3, -w * 1.15, l * 0.45, -w); ctx.quadraticCurveTo(l * 0.95, -w * 0.7, l, 0); ctx.quadraticCurveTo(l * 0.95, w * 0.7, l * 0.45, w); ctx.quadraticCurveTo(-l * 0.3, w * 1.15, -l * 0.92, w * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#e8b32a'; ctx.fillRect(l * 0.5, -w * 0.96, l * 0.12, w * 1.92);
+        ctx.beginPath(); ctx.arc(0, 0, w * 0.68, 0, 7); ctx.fill();
+        ctx.fillStyle = '#1c1a12'; for (let i = 0; i < 3; i++) { const t = i * 2.0944; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, w * 0.58, t - 0.52, t + 0.52); ctx.fill(); }
+        ctx.fillStyle = '#e8b32a'; ctx.beginPath(); ctx.arc(0, 0, w * 0.2, 0, 7); ctx.fill(); ctx.fillStyle = '#1c1a12'; ctx.beginPath(); ctx.arc(0, 0, w * 0.11, 0, 7); ctx.fill();
+    }
+    // A shot-up tank: tracks, hull, a turret knocked askew, snow on top.
+    drawPanzer(e) {
+        const { ctx } = this, { x, y } = e.body.pos, l = e.halfL, w = e.halfW;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(e.body.angle);
+        ctx.fillStyle = '#23211f'; for (const s of [-1, 1]) ctx.fillRect(-l, s > 0 ? w * 0.55 : -w, l * 2, w * 0.45);
+        ctx.strokeStyle = '#4c4843'; ctx.lineWidth = 0.1; ctx.beginPath(); for (let u = -l + 0.3; u < l; u += 0.45) for (const s of [-1, 1]) { ctx.moveTo(u, s * w * 0.57); ctx.lineTo(u, s * w); } ctx.stroke();
+        ctx.fillStyle = e.color; ctx.strokeStyle = shade(e.color, -0.5); ctx.lineWidth = 0.14; ctx.beginPath(); ctx.roundRect(-l * 0.95, -w * 0.68, l * 1.85, w * 1.36, 0.3); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = shade(e.color, -0.35); for (let i = 0; i < 4; i++) ctx.fillRect(-l * 0.88 + i * 0.32, -w * 0.45, 0.17, w * 0.9);
+        ctx.restore();
+        const o = this.up(x, y, e.tall * 1.5);
+        ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(e.body.angle + e.gun);
+        ctx.fillStyle = '#2c2f29'; ctx.fillRect(0.6, -0.15, 3.9, 0.3); ctx.fillRect(4.2, -0.24, 0.55, 0.48);
+        ctx.fillStyle = shade(e.color, 0.1); ctx.beginPath(); ctx.moveTo(1.35, -0.6); ctx.lineTo(1.35, 0.6); ctx.lineTo(0.4, 1.15); ctx.lineTo(-1.2, 1); ctx.lineTo(-1.5, 0); ctx.lineTo(-1.2, -1); ctx.lineTo(0.4, -1.15); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(232,240,245,0.8)'; ctx.beginPath(); ctx.ellipse(-0.6, 0.45, 0.75, 0.42, 0.4, 0, 7); ctx.fill();
+        ctx.fillStyle = '#14120f'; ctx.beginPath(); ctx.arc(0.1, -0.3, 0.34, 0, 7); ctx.fill();
+        ctx.restore();
+    }
+    // The walls of a bombed house: no roof, a dark inside with snow blown in.
+    drawShell(e, top) {
+        const { ctx } = this, { x, y } = e.body.pos, mid = this.up(x, y, e.tall), inner = (k, h) => { const o = this.up(x, y, h); return this.corners(e).map((p) => ({ x: o.x + (p.x - x) * k, y: o.y + (p.y - y) * k })); };
+        const poly = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach((p) => ctx.lineTo(p.x, p.y)); ctx.closePath(); ctx.fill(); }, rim = top.map((p) => ({ x: mid.x + (p.x - mid.x) * 0.87, y: mid.y + (p.y - mid.y) * 0.87 }));
+        poly(top, '#e3eaee'); poly(rim, shade(e.color, -0.62)); poly(inner(0.8, 0.2), '#2b2826');
+        ctx.save(); ctx.translate(x, y); ctx.rotate(e.body.angle);
+        ctx.fillStyle = 'rgba(214,224,231,0.75)'; ctx.beginPath(); ctx.ellipse(Math.sin(e.broken) * e.halfL * 0.4, Math.cos(e.broken) * e.halfW * 0.35, e.halfL * 0.42, e.halfW * 0.34, 0.3, 0, 7); ctx.fill();
+        ctx.strokeStyle = '#15110e'; ctx.lineWidth = 0.35; ctx.lineCap = 'butt'; ctx.beginPath(); for (let i = 0; i < 4; i++) { const u = (((e.broken * (i + 1.7)) % 1) * 2 - 1) * e.halfL * 0.6; ctx.moveTo(u, -e.halfW * 0.8); ctx.lineTo(u + Math.sin(e.broken + i) * 2, e.halfW * (0.2 + 0.15 * i)); } ctx.stroke();
+        ctx.restore();
+        // bites out of the walls
+        for (let i = 0; i < 3; i++) { const k = (e.broken * (3 + i * 2.7)) % 1, n = Math.floor((e.broken * (i + 1)) % 4), a = top[n], b = top[(n + 1) % 4], q = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }; ctx.fillStyle = shade(e.color, -0.5); ctx.beginPath(); ctx.arc(q.x, q.y, 0.35 + k * 0.3, 0, 7); ctx.fill(); }
     }
     // A moored ship: hull, deck plates and a lane for those who dare.
     drawShip(d) {
@@ -554,6 +639,9 @@ export class RaceView {
                 ctx.fillStyle = '#c23a20'; ctx.beginPath(); ctx.arc(0, 0, h * 1.15, 0, 7); ctx.fill();
                 ctx.strokeStyle = '#4c140a'; ctx.lineWidth = 0.12; ctx.stroke();
                 ctx.fillStyle = '#f2b51d'; ctx.beginPath(); ctx.moveTo(0, h * 0.7); ctx.lineTo(h * 0.62, -h * 0.4); ctx.lineTo(-h * 0.62, -h * 0.4); ctx.fill();
+            } else if (c.kind === 'bomb') {
+                this.drawBomb(1.75);
+                if (c.fused && Math.sin(this.t * 40) > 0) { ctx.fillStyle = 'rgba(255,60,30,0.75)'; ctx.beginPath(); ctx.arc(0, 0, 0.5, 0, 7); ctx.fill(); }
             } else if (c.kind === 'wreck') {
                 ctx.rotate(Math.PI / 2);
                 ctx.drawImage(this.art.cars.wrecks[c.look % this.art.cars.wrecks.length], -c.halfW * 1.08, -c.halfL, c.halfW * 2.16, c.halfL * 2);
@@ -666,6 +754,8 @@ export class RaceView {
             if (e.kind === 'tree') { this.drawTree(e); continue; }
             if (e.kind === 'heap') { this.drawHeap(e); continue; }
             if (e.kind === 'pump') { this.drawPump(e); continue; }
+            if (e.kind === 'panzer') { this.drawPanzer(e); continue; }
+            if (e.kind === 'warhead') { ctx.save(); ctx.translate(x, y); ctx.rotate(e.body.angle); ctx.fillStyle = 'rgba(40,36,30,0.5)'; ctx.beginPath(); ctx.ellipse(0.8, 0, 2.6, 1.7, 0, 0, 7); ctx.fill(); this.drawBomb(2.7, e.color); ctx.restore(); continue; }
             if (e.kind === 'derrick' || e.kind === 'flare') { this.drawDerrick(e); continue; }
             const c = e.outline ? this.outline(e) : this.corners(e), top = c.map((p) => this.up(p.x, p.y, e.tall)), n = c.length;
             for (let i = 0; i < n; i++) {
@@ -681,6 +771,7 @@ export class RaceView {
                 ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(t1.x, t1.y); ctx.lineTo(t0.x, t0.y); ctx.closePath(); ctx.fill();
                 if (e.lit && l > 5) this.windows.push([a, b, t0, t1, l]);
             }
+            if (e.kind === 'shell') { this.drawShell(e, top); continue; }
             ctx.beginPath(); top.forEach((p) => ctx.lineTo(p.x, p.y)); ctx.closePath();
             ctx.fillStyle = e.color; ctx.fill();
             ctx.strokeStyle = shade(e.color, 0.22); ctx.lineWidth = 0.18; ctx.stroke();
@@ -777,6 +868,23 @@ export class RaceView {
             else { face([P(-g.half, -d, H), P(g.half, -d, H), P(g.half, d, H), P(-g.half, d, H)], '#4b4641'); for (let i = 0; i < 12; i += 2) { const v0 = -g.half + (i / 12) * g.half * 2, v1 = v0 + g.half / 6; face([P(v0, -d * 0.45, H), P(v1, -d * 0.45, H), P(v1, d * 0.45, H), P(v0, d * 0.45, H)], '#f2b51d'); } }
         }
     }
+    // Snow and ash, falling through the picture at three depths.
+    drawSnow(dt) {
+        if (!this.theme.snow || this.calm) return;
+        const { ctx, dpr, cam, t } = this, W = innerWidth, H = innerHeight, n = Q.trails ? 130 : 50;
+        this.flakes ??= Array.from({ length: 130 }, (_, i) => ({ x: Math.random(), y: Math.random(), d: 0.6 + (i % 3) * 0.45 }));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const px = cam.x * cam.z, py = cam.y * cam.z, wrap = (v, m) => ((v % m) + m) % m;
+        for (const d of [0.6, 1.05, 1.5]) {
+            ctx.fillStyle = `rgba(240,246,250,${0.35 + d * 0.25})`; ctx.beginPath();
+            for (let i = 0; i < n; i++) {
+                const f = this.flakes[i]; if (f.d !== d) continue;
+                const x = wrap(f.x * W + t * 34 * d - px * d * 0.8 + Math.sin(t * 1.6 + i) * 9, W + 20) - 10, y = wrap(f.y * H + t * 52 * d + py * d * 0.8, H + 20) - 10, r = 0.9 + d * 1.1;
+                ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 6.2832);
+            }
+            ctx.fill();
+        }
+    }
     // Wind: streaks past the edges of the picture, along the way we're going.
     drawSpeed(focus, k) {
         const { ctx, dpr } = this, b = focus.car.body, v = Math.hypot(b.vel.x, b.vel.y);
@@ -824,10 +932,10 @@ export class RaceView {
     lights(racers) {
         const { sky, race, t } = this, out = [];
         for (const l of this.track.lamps) {
-            if (!sky.lamps && !l.fire) continue;
+            if (!sky.lamps && !l.fire && !l.glow) continue;
             if (!this.seen(l.x, l.y, l.r)) continue;
             const k = l.flicker ? (Math.sin(t * 23 + l.seed) + Math.sin(t * 7.3 + l.seed) > -0.9 ? 1 : 0.15) : 1;
-            out.push({ x: l.x, y: l.y, r: l.r, color: l.color, a: l.fire ? 0.8 + 0.15 * Math.sin(t * 17 + l.seed) : 0.95 * k * sky.lamps, shadows: true, lamp: l });
+            out.push({ x: l.x, y: l.y, r: l.r, color: l.color, a: l.glow ? 0.55 + 0.2 * Math.sin(t * 2.2 + l.seed) : l.fire ? 0.8 + 0.15 * Math.sin(t * 17 + l.seed) : 0.95 * k * sky.lamps, shadows: true, lamp: l });
         }
         for (const rc of racers) {
             const b = rc.car.body, f = fromAngle(b.angle);
@@ -956,6 +1064,8 @@ export class RaceView {
             ctx.stroke();
         }
         for (const l of this.track.lamps) if (l.fire && this.seen(l.x, l.y, 10)) { const p = this.up(l.x, l.y, 9), w = Math.sin(t * 13 + l.seed) * 0.4; halo(p.x + w, p.y, 4.4, '#ff6a22'); halo(p.x + w * 1.6, p.y + 0.5, 2.6, '#ffd27a'); }
+        for (const k of this.rings) { const u = 1 - k.life / 0.8; ctx.strokeStyle = `rgba(255,236,190,${(1 - u) * 0.8})`; ctx.lineWidth = 3 * (1 - u) + 0.3; ctx.beginPath(); ctx.arc(k.x, k.y, 3 + u * 30, 0, 6.2832); ctx.stroke(); }
+        for (const c of race.clutter) if (c.kind === 'bomb' && c.fused && this.seen(c.body.pos.x, c.body.pos.y, 6)) halo(c.body.pos.x, c.body.pos.y, 5, '#ff4a20', 0.5 + 0.5 * Math.sin(t * 40));
         this.drawTrails(racers);
         this.drawParticles(true);
         const T = race.target;

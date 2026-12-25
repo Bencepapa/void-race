@@ -8,7 +8,9 @@ import { rng } from '../level.js';
 import { THEMES } from './themes.js';
 
 const STEP = 2;            // m between path samples
-export const OFF = 0, ASPHALT = 1, DIRT = 2, WATER = 3;
+export const OFF = 0, ASPHALT = 1, DIRT = 2, WATER = 3, SNOW = 4, ICE = 5;
+// How well tyres hold on to each.
+export const GRIP = { [OFF]: 0.68, [ASPHALT]: 1, [DIRT]: 0.78, [WATER]: 1, [SNOW]: 0.76, [ICE]: 0.3 };
 
 function catmull(p0, p1, p2, p3, t) {
     const f = (a, b, c, d) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
@@ -51,7 +53,7 @@ export class Path {
         const f = s / this.step, i = Math.min(Math.floor(f), N - 1), u = f - i;
         const a = this.pts[i], b = this.closed ? this.pts[(i + 1) % N] : this.pts[Math.min(N - 1, i + 1)];
         const tx = a.tx + (b.tx - a.tx) * u, ty = a.ty + (b.ty - a.ty) * u, l = Math.hypot(tx, ty) || 1;
-        return { x: a.x + (b.x - a.x) * u - (ty / l) * lat, y: a.y + (b.y - a.y) * u + (tx / l) * lat, tx: tx / l, ty: ty / l, k: a.k };
+        return { x: a.x + (b.x - a.x) * u - (ty / l) * lat, y: a.y + (b.y - a.y) * u + (tx / l) * lat, tx: tx / l, ty: ty / l, k: a.k, g: a.g ?? 1 };
     }
 }
 
@@ -60,6 +62,7 @@ const LOOSE = {
     crate: { half: [0.65, 0.95], mass: 110, drag: 2.6, hp: 14, tall: 1.2 },
     barrel: { half: [0.48, 0.48], mass: 60, drag: 1.6, hp: 8, tall: 1.1 },
     tyres: { half: [0.7, 0.7], mass: 90, drag: 2.2, hp: 60, tall: 0.9 },
+    bomb: { half: [0.95, 0.95], mass: 1100, drag: 3.2, hp: 26, tall: 1.4 },
     cone: { half: [0.3, 0.3], mass: 9, drag: 2, hp: 4, tall: 0.7 },
 };
 export function loose(kind, x, y, r, angle) {
@@ -123,7 +126,12 @@ export function buildTrack(def, { mapOnly = false } = {}) {
             for (let i = Math.max(0, Math.floor(cx - rad)); i <= Math.min(gw - 1, cx + rad); i++)
                 if ((i + 0.5 - cx) ** 2 + (j + 0.5 - cy) ** 2 <= rad * rad) map[j * gw + i] = v;
     };
-    for (const p of branches) for (const q of p.pts) paint(q.x, q.y, p.width / 2, p.kind === 'dirt' ? DIRT : ASPHALT);
+    const lakes = def.lakes ?? [];
+    for (const l of lakes) for (let y = -l.ry; y <= l.ry; y += 0.7) for (let x = -l.rx; x <= l.rx; x += 0.7) if ((x / l.rx) ** 2 + (y / l.ry) ** 2 < 1) map[Math.floor(l.y + y - bounds.y0) * gw + Math.floor(l.x + x - bounds.x0)] = ICE;
+    const road = THEMES[def.theme].snow ? SNOW : ASPHALT, kinds = { dirt: DIRT, ice: SNOW };
+    for (const p of branches) for (const q of p.pts) if (!lakes.some((l) => ((q.x - l.x) / l.rx) ** 2 + ((q.y - l.y) / l.ry) ** 2 < 1)) paint(q.x, q.y, p.width / 2, kinds[p.kind] ?? ASPHALT);
+    // where it jumps to matters when a circuit is run backwards
+    const gang = (p, q) => (def.backwards ? p.length - q.s : q.s) < p.planks * p.length;
     const water = def.water.map((w) => {
         const pts = [], P = (i) => w.pts[Math.max(0, Math.min(w.pts.length - 1, i))];
         for (let i = 0; i < w.pts.length - 1; i++) for (let k = 0; k < 40; k++) pts.push(catmull(P(i - 1), P(i), P(i + 1), P(i + 2), k / 40));
@@ -138,22 +146,50 @@ export function buildTrack(def, { mapOnly = false } = {}) {
         for (let u = -d.len / 2; u <= d.len / 2; u += 0.5) for (let v = -half(u); v <= half(u); v += 0.5) { const q = at(u, v); map[Math.floor(q.y - bounds.y0) * gw + Math.floor(q.x - bounds.x0)] = ASPHALT; }
         return { ...d, at, outline: shape.map(([u, v]) => at(u, v)) };
     });
-    for (const p of branches) if (p.planks) for (const q of p.pts) if (q.s < p.planks * p.length) paint(q.x, q.y, p.width / 2, ASPHALT);
+    for (const p of branches) if (p.planks) for (const q of p.pts) if (gang(p, q)) paint(q.x, q.y, p.width / 2, ASPHALT);
     // the main road goes over the water on a bridge
     const bridges = [];
     for (const q of main.pts) {
         const i = Math.floor(q.x - bounds.x0), j = Math.floor(q.y - bounds.y0);
         if (map[j * gw + i] === WATER) bridges.push(q.s);
     }
-    for (const q of main.pts) paint(q.x, q.y, main.width / 2, ASPHALT);
+    for (const q of main.pts) paint(q.x, q.y, main.width / 2, road);
+    // ice patches: a string of discs, fat in the middle
+    const ice = (def.ice ?? []).map((d) => {
+        const p = pathOf(d.path), n = Math.ceil(d.len / 1.5);
+        return Array.from({ length: n + 1 }, (_, i) => {
+            const t = i / n, q = p.at(d.at * p.length + (t - 0.5) * d.len, (d.lat ?? 0) + Math.sin(t * 5 + d.len) * 1.2), rad = (d.w / 2) * (0.35 + 0.65 * Math.sin(Math.PI * t) ** 0.6);
+            paint(q.x, q.y, rad, ICE);
+            return { x: q.x, y: q.y, r: rad };
+        });
+    });
+    const craters = (def.craters ?? []).map((d) => { const p = pathOf(d.path), q = p.at(d.at * p.length, d.lat ?? 0); paint(q.x, q.y, d.r * 0.8, OFF); return { x: q.x, y: q.y, r: d.r }; });
     const surface = (x, y) => {
         const i = Math.floor(x - bounds.x0), j = Math.floor(y - bounds.y0);
         return i < 0 || j < 0 || i >= gw || j >= gh ? OFF : map[j * gw + i];
     };
 
+    // the grip the drivers reckon with
+    for (const p of paths) for (const q of p.pts) q.g = Math.min(...[-0.25, 0, 0.25].map((k) => GRIP[surface(q.x - q.ty * k * p.width, q.y + q.tx * k * p.width)] || 1));
+
     // ---------- ramps ----------
+    // Backwards, the ramp stands behind what it should jump (water, or a row of
+    // things): move it as far before that as it was after.
+    const START = 60; // m before the line where the grid stands
+    const turned = (d) => {
+        const p = pathOf(d.path), s = d.at * p.length, near = s - d.len / 2, wet = (x) => { const q = p.at(x, d.lat ?? 0); return surface(q.x, q.y) === WATER; };
+        let from = null, to = null;
+        for (let x = near; x > near - 50 && x > 0; x -= 0.5) { if (wet(x)) { to ??= x; from = x; } else if (to !== null) break; }
+        if (to === null) {
+            const row = def.clutter.find((c) => c.path === d.path && Math.abs((c.lat ?? 0) - (d.lat ?? 0)) < 3 && c.at * p.length < near && c.at * p.length > near - 24);
+            if (row) { from = row.at * p.length - 1; to = from + 3.5; }
+        }
+        let at = to === null ? s : from - (near - to) - d.len / 2;
+        if (p === main && at > L - START - 6) at = L - START - 6;
+        return at / p.length;
+    };
     const ramps = def.ramps.map((d) => {
-        const p = pathOf(d.path), q = p.at(d.at * p.length, d.lat ?? 0);
+        const p = pathOf(d.path), q = p.at((def.backwards ? turned(d) : d.at) * p.length, d.lat ?? 0);
         return { x: q.x, y: q.y, dx: q.tx, dy: q.ty, len: d.len, w: d.w, h: d.h, angle: Math.atan2(q.ty, q.tx), radius: Math.hypot(d.len, d.w) / 2 };
     });
     // Height of the ground at a point: only ramps stick up.
@@ -162,6 +198,8 @@ export function buildTrack(def, { mapOnly = false } = {}) {
             const rx = x - p.x, ry = y - p.y, u = rx * p.dx + ry * p.dy, v = -rx * p.dy + ry * p.dx;
             if (Math.abs(u) <= p.len / 2 && Math.abs(v) <= p.w / 2) return p.h * (u / p.len + 0.5);
         }
+        // a crater's rim is a bump that throws a fast car over the hole
+        for (const c of craters) { const d = Math.abs(Math.hypot(x - c.x, y - c.y) - c.r); if (d < 2) return 0.2 * (1 - d / 2); }
         return 0;
     };
 
@@ -170,6 +208,7 @@ export function buildTrack(def, { mapOnly = false } = {}) {
     const roadGap = (x, y) => { // distance from the nearest road edge or water
         let d = Infinity;
         for (const p of paths) for (let i = 0; i < p.pts.length; i += 2) { const dx = p.pts[i].x - x, dy = p.pts[i].y - y, q = dx * dx + dy * dy, w = p.width / 2; if (q < (d + w) ** 2) d = Math.sqrt(q) - w; }
+        for (const l of lakes) d = Math.min(d, (Math.hypot((x - l.x) / l.rx, (y - l.y) / l.ry) - 1) * Math.min(l.rx, l.ry));
         for (const w of water) for (let i = 0; i < w.pts.length; i += 3) d = Math.min(d, Math.hypot(w.pts[i][0] - x, w.pts[i][1] - y) - w.width / 2);
         return d;
     };
@@ -263,7 +302,9 @@ export function buildTrack(def, { mapOnly = false } = {}) {
         if (surface(q.x, q.y) === OFF) lamps.push({ x: q.x, y: q.y, color: theme.lamps[0][i % 3 ? 0 : 1], r: theme.lamps[1], flicker: r() < 0.12, seed: r() * 100 });
     }
 
-    // Gas flares burn day and night.
+    // Gas flares burn day and night, and a warhead glows.
+    for (const e of statics) if (e.kind === 'warhead') lamps.push({ x: e.body.pos.x, y: e.body.pos.y, color: '#9dff5a', r: 13, glow: true, seed: e.body.pos.x });
+    for (const w of theme.snow ? water : []) lamps.push({ x: w.pts[0][0], y: w.pts[0][1], color: '#9dff5a', r: 26, glow: true, seed: 3 });
     for (const e of statics) if (e.kind === 'flare') lamps.push({ x: e.body.pos.x, y: e.body.pos.y, color: '#ff8a35', r: 30, fire: true, flicker: false, seed: e.body.pos.x });
 
     // Things over the road: the start gate and sign bridges on straight bits.
@@ -280,6 +321,8 @@ export function buildTrack(def, { mapOnly = false } = {}) {
     const clutter = [];
     for (const c of def.clutter) {
         const p = pathOf(c.path);
+        if (def.backwards && p === main && c.at * L > L - START) continue; // the grid stands there now
+        if (def.backwards && ramps.some((o) => { const q = p.at(c.at * p.length, c.lat ?? 0), u = (q.x - o.x) * o.dx + (q.y - o.y) * o.dy; return u > -16 && u < o.len / 2 + 2 && Math.abs(-(q.x - o.x) * o.dy + (q.y - o.y) * o.dx) < o.w / 2 + 2; })) continue; // on the run-up
         for (let i = 0; i < c.n; i++) {
             const q = p.at(c.at * p.length + (i % 2) * 1.7 + r(), (c.lat ?? 0) + (i - (c.n - 1) / 2) * (c.kind === 'cone' ? 1.3 : 1.7));
             clutter.push(loose(c.kind, q.x, q.y, r));
@@ -302,12 +345,15 @@ export function buildTrack(def, { mapOnly = false } = {}) {
             items.push({ x: q.x, y: q.y });
         }
     }
+    // old craters beside the road, only to look at
+    const pits = [];
+    for (let i = 0; i < (theme.pits ?? 0); i++) { const x = bounds.x0 + r() * (bounds.x1 - bounds.x0), y = bounds.y0 + r() * (bounds.y1 - bounds.y0), R = 2 + r() * 4.5; if (roadGap(x, y) > R * 0.6 + 1) pits.push({ x, y, r: R }); }
     const grid = [];
     for (let i = 0; i < 6; i++) {
         const back = def.hunt ? 0 : 10 + i * 7, q = main.at(-back, i % 2 ? -3.4 : 3.4);
         grid.push({ x: q.x, y: q.y, angle: Math.atan2(q.ty, q.tx), dist: -back });
     }
-    return { def, main, branches, paths, length: L, bounds, surface, ground, ramps, water, bridges, statics, trees, lamps, clutter, items, grid, docks, ships, gates, hazards };
+    return { def, main, branches, paths, length: L, bounds, surface, ground, ramps, water, bridges, statics, trees, lamps, clutter, items, grid, docks, ships, gates, hazards, ice, lakes, craters, pits };
 }
 
 // Closest point of the race to (x, y), looking only near race distance `hint`

@@ -113,11 +113,11 @@ export class Turntable {
     draw(dt) {
         const { canvas, ctx, car } = this, W = canvas.clientWidth, H = canvas.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
         if (!W || !car) return;
-        if (canvas.width !== Math.round(W * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+        if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
         this.a += dt * 0.35; this.drop = Math.min(1, this.drop + dt * 2.6);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
         ctx.translate(W / 2, H / 2);
-        const R = H * 0.47;
+        const R = Math.min(H * 0.47, W * 0.4);
         const lamp = ctx.createRadialGradient(0, 0, 0, 0, 0, W * 0.5); lamp.addColorStop(0, 'rgba(255,190,96,0.34)'); lamp.addColorStop(1, 'rgba(255,150,60,0)');
         ctx.fillStyle = lamp; ctx.fillRect(-W / 2, -H / 2, W, H);
         ctx.save(); ctx.rotate(this.a);

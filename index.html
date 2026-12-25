@@ -29,59 +29,61 @@
         .sub { color: var(--dim); font-size: 13px; }
         #loading { position: fixed; inset: 0; display: grid; place-content: center; background: var(--bg); z-index: 9; }
 
-        /* ---------- garage ---------- */
-        #menu { position: fixed; inset: 0; overflow: auto; overscroll-behavior: contain; padding: 0 max(20px, env(safe-area-inset-right)) 110px max(20px, env(safe-area-inset-left)); background: radial-gradient(120% 60% at 50% 0, #7a34101f, transparent), var(--bg); }
-        .wrap { max-width: 1120px; margin: 0 auto; }
-        /* the road runs the whole width behind the title */
-        header { position: relative; height: clamp(168px, 34vh, 320px); margin: 0 calc(-1 * max(20px, env(safe-area-inset-right))) 24px calc(-1 * max(20px, env(safe-area-inset-left))); overflow: hidden; background: #6b3a1d; }
-        #scene { position: absolute; inset: 0 0 12px; width: 100%; height: calc(100% - 12px); }
-        header .plain { box-shadow: none; }
-        header::after { content: ""; position: absolute; inset: auto 0 0 -56px; height: 12px; background: var(--tape); box-shadow: 0 -3px 8px #0008; }
-        header .wrap { position: relative; height: calc(100% - 12px); padding: max(14px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left)); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; pointer-events: none; }
-        h1 { font-size: clamp(42px, min(12vw, 15vh), 100px); line-height: .95; letter-spacing: .015em; white-space: nowrap; }
+        /* ---------- menu: one screen at a time ---------- */
+        #menu { --side: max(16px, env(safe-area-inset-left)); --side-r: max(16px, env(safe-area-inset-right)); position: fixed; inset: 0; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; background: radial-gradient(120% 60% at 50% 0, #7a34101f, transparent), var(--bg); }
+        header { flex: none; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: max(10px, env(safe-area-inset-top)) var(--side-r) 20px var(--side); background: var(--plate, none), #15100d; }
+        header::after { content: ""; position: absolute; inset: auto 0 0; height: 10px; background: var(--tape); }
+        #credits { font: 400 22px/1 var(--title); color: #ffc95c; background: var(--bolts), #17110ddd; border: 1px solid #6a503a; border-radius: 4px; padding: 9px 18px 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        header .settings { display: flex; align-items: center; gap: 8px; padding: 8px 14px; min-height: 40px; }
+        #mode { flex-wrap: nowrap; } #mode .card { font: 400 18px/1.3 var(--title); text-transform: uppercase; padding: 8px 20px; white-space: nowrap; }
+        .panel { background: var(--bolts), var(--plate, none), var(--panel); border: 1px solid #5a4431; border-radius: 6px; box-shadow: inset 0 1px 0 #ffe2b01f, 0 4px 10px #0007; padding: 16px 18px; }
+        #home, #workshop { flex: 1 1 auto; min-height: 0; width: 100%; max-width: 1500px; margin: 0 auto; padding: 16px var(--side-r) 16px var(--side); display: grid; gap: 14px; }
+        #home { grid-template: "banner banner banner" clamp(96px, 20vh, 190px) "info stand ride" minmax(260px, 1fr) / minmax(230px, 3fr) minmax(0, 7fr) minmax(210px, 3fr); }
+        [data-mode="free"] #home { grid-template: "info stand ride" minmax(260px, 1fr) "strip strip strip" auto / minmax(250px, 3fr) minmax(0, 7fr) minmax(200px, 2.6fr); }
+        [data-mode="free"] #banner, [data-mode="camp"] #strip { display: none; }
+        #banner { grid-area: banner; position: relative; overflow: hidden; border-radius: 6px; border: 1px solid #5a4431; background: #6b3a1d; }
+        #scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+        h1 { position: absolute; left: 20px; top: 50%; translate: 0 -50%; font-size: clamp(40px, min(9vw, 13vh), 104px); line-height: .95; letter-spacing: .015em; white-space: nowrap; }
         h1 span { display: inline-block; padding-top: .1em; color: transparent; background: linear-gradient(178deg, #fff1cf 22%, #f0b13c 48%, #a2461a 62%, #ffc25a 84%); background-clip: text; -webkit-background-clip: text; filter: drop-shadow(0 3px 0 #2a1005) drop-shadow(0 6px 10px #000a); }
-        #credits { font: 400 22px/1 var(--title); color: #ffc95c; background: var(--bolts), #17110ddd; border: 1px solid #6a503a; border-radius: 4px; padding: 8px 18px 7px; font-variant-numeric: tabular-nums; }
-        header .foot { width: 100%; display: flex; justify-content: space-between; align-items: end; } header button { pointer-events: auto; background: #17110dcc; min-height: 38px; padding: 6px 12px; font-size: 13px; }
-        .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px 36px; }
-        section h2 { font-size: clamp(19px, 5.4vw, 23px); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: baseline; }
+        #info { grid-area: info; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; scrollbar-width: thin; }
+        #kicker { font: 400 15px/1 var(--title); text-transform: uppercase; color: var(--dim); letter-spacing: .05em; } #kicker:empty { display: none; }
+        #track-name { font-size: clamp(24px, 2.3vw, 34px); color: #ffb52e; line-height: 1.05; }
+        #twist { align-self: start; font: 400 14px/1 var(--title); text-transform: uppercase; color: #17110d; background: var(--yellow); padding: 5px 9px 4px; border-radius: 3px; rotate: -1.5deg; }
+        #story { margin: 0; text-wrap: pretty; } #prize { color: #ffc95c; font-weight: 600; border-top: 1px solid var(--line); padding-top: 8px; }
+        #pips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; padding-top: 8px; } #pips i { width: 11px; height: 11px; border: 2px solid #7d5f43; border-radius: 50%; } #pips .done { background: #9bdb5f; border-color: #9bdb5f; } #pips .now { background: var(--yellow); border-color: var(--yellow); box-shadow: 0 0 10px #ffb52e; } #pips .hunt { border-color: var(--red); }
+        #new-campaign { align-self: start; background: none; border: 0; padding: 6px 0; color: var(--dim); font-size: 13px; text-decoration: underline; text-align: left; }
+        #options { display: grid; margin-top: 4px; } .spin { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 7px 0; } .spin div { display: flex; align-items: center; gap: 4px; } .spin output { width: 100px; font-weight: 600; font-size: 14px; line-height: 1.15; }
+        #stand { grid-area: stand; position: relative; display: flex; flex-direction: column; min-height: 0; border: 2px solid #59636a; border-radius: 6px; overflow: hidden; background: #071a26; box-shadow: 0 4px 14px #000a; }
+        #board { flex: 1 1 0px; min-height: 0; width: 100%; height: 0; display: block; cursor: grab; touch-action: pan-y; }
+        #facts { display: flex; justify-content: space-between; gap: 4px 14px; padding: 9px 16px; background: #0d1216; border-top: 2px solid #59636a; font-size: 16px; white-space: nowrap; }
+        #stamp { position: absolute; left: 50%; top: 40%; translate: -50% -50%; rotate: -12deg; font: 400 clamp(26px, 4vw, 52px)/1 var(--title); text-transform: uppercase; color: #9bdb5f; border: 5px solid; border-radius: 6px; padding: 10px 16px; background: #15100db0; pointer-events: none; white-space: nowrap; }
+        #mycar { grid-area: ride; display: flex; flex-direction: column; min-height: 0; text-align: center; color: inherit; font: inherit; } #mycar:hover { border-color: var(--yellow); }
+        #ride { flex: 1 1 0px; min-height: 0; height: 0; width: 100%; } #mycar > span { display: grid; gap: 2px; } #ride-name { font: 400 22px/1.1 var(--title); text-transform: uppercase; } .more { color: var(--yellow); font-weight: 600; } .news { color: var(--yellow); }
+        #strip { grid-area: strip; display: flex; align-items: center; gap: 10px; min-width: 0; } #strip > .step { flex: none; width: 44px; height: 48px; }
+        #tracks { flex: 1; min-width: 0; display: flex; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 8px 4px; } #tracks::-webkit-scrollbar { display: none; }
+        #tracks .card { flex: 1 0 128px; max-width: 190px; align-items: center; justify-content: space-between; text-align: center; overflow: hidden; padding: 8px 8px 7px; } #tracks canvas { width: 100%; max-width: 130px; height: auto; } #tracks strong { font-size: 14px; line-height: 1.15; }
+        .card.locked { cursor: default; } .card.locked > canvas, .card.locked > strong { opacity: .32; } .card.locked:hover { border-color: var(--line); } .card.locked input { cursor: default; }
+        .card.locked .sub { position: absolute; left: -2px; right: -2px; top: 34%; text-align: center; font: 400 14px/24px var(--title); text-transform: uppercase; letter-spacing: .12em; color: #17110d; rotate: -7deg; background: linear-gradient(90deg, transparent 22%, #e8a92a 22% 78%, transparent 78%), var(--tape); box-shadow: 0 2px 5px #0009; }
+        .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        /* the garage */
+        #workshop { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); max-width: 1200px; }
+        #garage-box { display: flex; flex-direction: column; min-height: 0; text-align: center; } #garage-box h2 { font-size: 28px; color: #ffb52e; } #car-about { margin-top: 3px; }
+        #lift { flex: 1; min-height: 130px; display: flex; align-items: center; gap: 8px; } #lift .step { flex: none; width: 46px; height: 52px; font: 400 28px/1 var(--title); } #table { flex: 1; min-width: 0; width: 0; height: 100%; }
+        #cars { flex: none; display: flex; justify-content: safe center; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 8px 4px; } #cars::-webkit-scrollbar { display: none; }
+        #cars .card { flex: 0 0 62px; height: 84px; padding: 6px; align-items: center; justify-content: center; overflow: hidden; } #cars .pic { max-height: 68px; width: auto !important; }
+        #cars .card.locked .sub { font-size: 10px; line-height: 18px; letter-spacing: 0; background: #e8a92a; }
+        #stats { text-align: left; }
+        #bench { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; scrollbar-width: thin; } #tabs { display: none; } #bench h2 { font-size: 20px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: baseline; }
         h2 .sub { font: 400 13px/1.4 "Segoe UI", system-ui, sans-serif; text-transform: none; letter-spacing: 0; }
-        section + section { margin-top: 26px; }
-        .cards { display: grid; gap: 10px; }
-        #mode { margin-bottom: 22px; } #mode .card { font: 400 17px/1.3 var(--title); text-transform: uppercase; padding: 9px 20px; }
-        #story { margin: 0 0 12px; } #new-campaign { margin-top: 14px; }
-        .card.locked { cursor: default; } .card.locked > canvas, .card.locked > strong { opacity: .32; } .card.locked:hover { border-color: var(--line); } .card.locked input { cursor: default; } .card .next { color: var(--yellow); }
-        /* sealed off with tape; stamped once it's done */
-        .card.locked .sub { position: absolute; left: -2px; right: -2px; top: 34%; text-align: center; font: 400 14px/24px var(--title); text-transform: uppercase; letter-spacing: .12em; color: #17110d; rotate: -7deg; background: linear-gradient(#0000, #0000 0) , linear-gradient(90deg, transparent 27%, #e8a92a 27% 73%, transparent 73%), var(--tape); box-shadow: 0 2px 5px #0009; }
-        #tracks .card { overflow: hidden; }
-        .card .done { position: absolute; right: 8px; top: 34%; font: 400 13px/1 var(--title); text-transform: uppercase; letter-spacing: .06em; color: #9bdb5f; border: 3px solid; border-radius: 4px; padding: 5px 7px; rotate: -12deg; background: #15100d99; }
-        #tracks { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } #stage-list { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); } #stage-list .card { overflow: hidden; } #stages { width: min(780px, calc(100% - 32px)); }
+        .go { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px var(--side-r) max(14px, env(safe-area-inset-bottom)) var(--side); background: var(--plate, none), #15100d; border-top: 1px solid #6a503a; }
+        .go .main { margin-left: auto; }
         .card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--bolts), var(--plate, none), var(--panel); border: 2px solid var(--line); border-radius: 5px; cursor: pointer; box-shadow: inset 0 1px 0 #ffe2b01f, 0 3px 6px #0006; transition: border-color .15s, filter .15s; }
         .card:hover { border-color: #7a6048; }
         .card:has(:checked) { border-color: var(--yellow); background: var(--bolts), linear-gradient(#ffb52e26, #ffb52e10), var(--plate, none), #30241a; box-shadow: inset 0 0 0 1px #17110d, 0 0 16px #ffb52e3d; }
         .card:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
         .card input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-        #tracks canvas, #stage-list canvas { width: 100%; height: auto; }
-        /* the cars: a strip to swipe, the one in the middle is chosen */
-        #cars { display: flex; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 8px calc(50% - 54px); -webkit-mask-image: linear-gradient(90deg, #0000, #000 14% 86%, #0000); mask-image: linear-gradient(90deg, #0000, #000 14% 86%, #0000); }
-        #cars::-webkit-scrollbar { display: none; }
-        #cars .card { flex: 0 0 108px; height: 128px; scroll-snap-align: center; overflow: hidden; }
-        #cars .pic { max-height: 78px; width: auto !important; }
-        #cars .badge { position: absolute; top: 8px; right: 6px; font: 400 12px/1 var(--title); color: #17110d; background: var(--yellow); padding: 4px 6px; rotate: 8deg; }
-        #garage-box h2 { align-items: center; margin-bottom: 4px; } .arrows { display: flex; gap: 8px; } .arrows .step { min-width: 44px; min-height: 44px; font: 400 26px/1 var(--title); }
-        #car-about { min-height: 1.4em; margin-top: 4px; text-align: center; }
         .sealed { border: 2px dashed #7d5f43; border-radius: 5px; padding: 12px 14px; margin-top: 12px; }
         .sealed strong { display: block; color: var(--yellow); }
-        #start:disabled { filter: grayscale(.9) brightness(.7); cursor: not-allowed; }
-        /* the campaign's next stage, big; tap it for all of them */
-        #tracks-note { white-space: nowrap; }
-        #stage { grid-column: 1 / -1; width: 100%; display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 4px 16px; align-items: center; text-align: left; color: inherit; font: inherit; padding: 16px; border-color: #7a6048; }
-        #stage canvas { grid-row: 1 / 4; } #stage strong { font: 400 20px/1.15 var(--title); text-transform: uppercase; } #stage .more { color: var(--yellow); font-weight: 600; }
-        #stage .done { left: 5%; right: auto; top: 40%; }
-        #stage .prize { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; }
-        header .foot { gap: 8px; } #credits, header button { white-space: nowrap; }
-        @media (max-width: 480px) { #credits { font-size: 19px; padding-inline: 14px; } header .plain { padding-inline: 9px; font-size: 12px; } }
-        #res-car { display: flex; gap: 14px; align-items: center; border: 2px solid var(--yellow); border-radius: 5px; padding: 10px 14px; margin-top: 12px; } #res-car[hidden] { display: none; } #res-car .pic { max-height: 84px; width: auto !important; } #res-car strong { display: block; font: 400 20px/1.2 var(--title); }
-        #cars .card { align-items: center; justify-content: space-between; text-align: center; font-size: 13px; line-height: 1.2; }
         .pic { height: auto; max-width: 100%; filter: drop-shadow(3px 5px 3px #0009); }
         .pills { display: flex; gap: 6px; flex-wrap: wrap; }
         .pills .card { padding: 6px 14px; }
@@ -91,7 +93,6 @@
         .bar { height: 9px; background: #0c0907; border-radius: 2px; overflow: hidden; }
         .bar i { display: block; height: 100%; background: var(--yellow); }
         #stats .bar { height: 13px; border: 1px solid #5a4431; box-shadow: inset 0 1px 3px #000; } #stats .bar i { background: linear-gradient(#ffffff40, #0000 45%, #00000040), repeating-linear-gradient(90deg, #0000 0 9px, #17110d 9px 11px), linear-gradient(90deg, #e8a92a, #e0402f); background-size: auto, auto, 100% 100%; transition: width .5s cubic-bezier(.2, 1.4, .4, 1); }
-        #table { display: block; width: 100%; height: 170px; margin: 4px 0 6px; }
         .up, .kit-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
         .up div, .kit-row span { flex: 1; min-width: 0; } .up strong, .up .sub { display: block; }
         .buy, .step, .plain { background: linear-gradient(#ffffff14, #0000 40%, #0000003d), #3d2c1e; border: 1px solid #7d5f43; border-radius: 4px; padding: 7px 12px; box-shadow: 0 3px 0 #17100b; }
@@ -101,10 +102,44 @@
         button:disabled { opacity: .45; cursor: default; }
         output { width: 20px; text-align: center; font-weight: 700; }
         kbd { font: 700 12px/1 "Segoe UI", system-ui, sans-serif; padding: 3px 6px; border: 1px solid #6a503a; border-radius: 3px; background: #1a130e; }
-        .go { position: fixed; inset: auto 0 0; padding: 14px 20px max(14px, env(safe-area-inset-bottom)); background: var(--plate, none), #15100d; border-top: 1px solid #6a503a; box-shadow: 0 -8px 20px #000a; }
-        .go .wrap { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
         .main { position: relative; overflow: hidden; background: radial-gradient(circle at 5px 5px, #ffb9a8 0 1.4px, #120c08 2px 3px, transparent 3.6px) 5px 5px / 10px 10px no-repeat, radial-gradient(circle at 5px 5px, #ffb9a8 0 1.4px, #120c08 2px 3px, transparent 3.6px) calc(100% - 5px) 5px / 10px 10px no-repeat, radial-gradient(circle at 5px 5px, #ffb9a8 0 1.4px, #120c08 2px 3px, transparent 3.6px) 5px calc(100% - 5px) / 10px 10px no-repeat, radial-gradient(circle at 5px 5px, #ffb9a8 0 1.4px, #120c08 2px 3px, transparent 3.6px) calc(100% - 5px) calc(100% - 5px) / 10px 10px no-repeat, linear-gradient(#ffffff2e, #0000 45%, #00000047), #cf3524; color: #fff; border: 2px solid #5c130b; border-radius: 5px; flex: none; padding: 13px 40px; font: 400 26px/1 var(--title); text-transform: uppercase; letter-spacing: .04em; text-shadow: 0 2px 0 #5c130b; box-shadow: 0 4px 0 #4a0f08, 0 8px 18px #000a; }
         .main:hover { filter: brightness(1.13); }
+        #res-car { display: flex; gap: 14px; align-items: center; border: 2px solid var(--yellow); border-radius: 5px; padding: 10px 14px; margin-top: 12px; } #res-car[hidden] { display: none; } #res-car .pic { max-height: 84px; width: auto !important; } #res-car strong { display: block; font: 400 20px/1.2 var(--title); }
+        /* upright: stacked, the track on top */
+        @media (max-width: 760px) and (orientation: portrait) {
+            #menu { --side: max(12px, env(safe-area-inset-left)); --side-r: max(12px, env(safe-area-inset-right)); }
+            header { gap: 6px; } header .settings span { display: none; } header .settings { padding: 8px 9px; } #credits { font-size: clamp(14px, 4.2vw, 18px); padding: 10px 9px 9px; } #mode { gap: 4px; } #mode .card { font-size: clamp(11.5px, 3.5vw, 16px); padding: 10px 7px 9px; }
+            /* more than fits? then the page scrolls, and Start stays in sight */
+            #home, #workshop { flex: 1 0 auto; } #info, #garage-box { overflow: visible; min-height: auto; } .go { position: sticky; bottom: 0; z-index: 2; }
+            #home, #workshop { padding-block: 10px; gap: 9px; }
+            #home { grid-template: "banner" clamp(64px, 12vh, 120px) "stand" minmax(160px, 1fr) "info" auto "ride" 92px / minmax(0, 1fr); }
+            [data-mode="free"] #home { grid-template: "stand" minmax(150px, 1fr) "info" auto "strip" auto "ride" 68px / minmax(0, 1fr); }
+            h1 { left: 12px; font-size: clamp(34px, 11.5vw, 70px); } .panel { padding: 10px 14px; }
+            #info { gap: 5px; } #story { font-size: 14px; line-height: 1.35; } #track-name { font-size: 23px; } #pips { padding-top: 3px; } #pips i { width: 11px; height: 11px; }
+            #info:has(#new-campaign:not([hidden])) { position: relative; } #new-campaign { position: absolute; right: 12px; top: 2px; padding: 8px 0; } #kicker { padding-top: 2px; }
+            [data-mode="free"] #story { display: none; } #options { grid-template-columns: 1fr 1fr; gap: 0 14px; margin: 0; } .spin { display: block; padding: 5px 0; } .spin > span { font-size: 12px; color: var(--dim); } .spin div { justify-content: space-between; } .spin output { width: auto; flex: 1; font-size: 13px; } .spin .step { height: 34px; }
+            #facts { font-size: clamp(11.5px, 3.4vw, 14px); padding: 6px 12px; }
+            #strip > .step { display: none; } #tracks { padding: 2px; gap: 7px; } #tracks .card { flex: 0 0 96px; padding: 6px 5px; } #tracks canvas { max-width: 76px; } #tracks strong { font-size: 12px; }
+            #mycar { flex-direction: row; align-items: center; gap: 12px; text-align: left; padding-block: 4px; } #ride { flex: 0 0 104px; height: 100%; } #ride-name { font-size: 19px; }
+            #workshop { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; } #garage-box h2 { font-size: 23px; } #lift { min-height: 112px; } #cars .card { height: 64px; flex-basis: 48px; padding: 4px; } #cars .pic { max-height: 54px; } #cars { padding: 5px 2px; }
+            #stats { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 14px; } .stat { margin: 0; font-size: 12px; grid-template-columns: 1fr auto; gap: 1px 6px; } .stat .bar { grid-row: 2; grid-column: 1 / -1; } #stats .bar { height: 10px; }
+            #tabs { display: flex; } #tabs .card { flex: 1; text-align: center; } #bench { gap: 8px; overflow: visible; } #bench h2 { display: none; } #kit-box h2 { display: flex; } #kit-box h2 { font-size: 15px; margin: 0; } [data-tab="up"] #kit-box, [data-tab="kit"] #up-box { display: none; }
+            .up, .kit-row { padding: 5px 0; } .up:first-child { border: 0; } .up .sub { font-size: 12px; } #garage-note { font-size: 12px; } .go { padding-block: 9px max(11px, env(safe-area-inset-bottom)); gap: 10px; } #goal { font-size: 13px; line-height: 1.3; } .main { padding: 13px 26px; }
+        }
+        @media (max-width: 760px) and (max-height: 780px) and (orientation: portrait) { .up .sub, #car-about { display: none !important; } .up { padding: 3px 0; } .buy { padding: 5px 10px; } #lift { min-height: 100px; } #garage-box { padding-block: 8px; } #up-box { padding-block: 4px; } #tabs .card { padding-block: 4px; } .spin { padding: 3px 0; } #info { gap: 3px; } #home, #workshop { gap: 7px !important; padding-block: 8px !important; } #garage-note { font-size: 11px; line-height: 1.3; } }
+        @media (max-width: 760px) and (max-height: 660px) and (orientation: portrait) { #banner { display: none; } #home { grid-template-rows: 0 minmax(150px, 1fr) auto 72px; gap: 7px !important; margin-top: -7px; } [data-mode="free"] #home { grid-template-rows: minmax(130px, 1fr) auto auto 60px; margin-top: 0; } #car-about, [data-mode="free"] #ride-note { display: none !important; } }
+        /* a phone on its side: little height */
+        @media (max-height: 520px) {
+            header { padding-block: max(5px, env(safe-area-inset-top)) 11px; } header::after { height: 6px; } #credits { font-size: 17px; padding: 7px 12px 6px; } #mode .card { font-size: 15px; padding: 5px 14px; } header .settings { padding: 5px 10px; min-height: 36px; }
+            #home, #workshop { padding-block: 7px; gap: 8px; } .panel { padding: 8px 12px; }
+            #home { grid-template: "info stand ride" minmax(0, 1fr) / minmax(200px, 3fr) minmax(0, 5fr) minmax(140px, 2fr); } #banner { display: none; }
+            [data-mode="free"] #home { grid-template: "info stand ride" minmax(0, 1fr) "strip strip strip" auto / minmax(222px, 3fr) minmax(0, 5fr) minmax(130px, 1.8fr); } [data-mode="free"] #story { display: none; }
+            #info { gap: 4px; } #track-name { font-size: 20px; } #story { font-size: 13px; line-height: 1.3; } .spin { padding: 2px 0; font-size: 13px; } .spin .step { height: 32px; } .spin .step { width: 32px; } .spin output { width: 72px; font-size: 12px; } #facts { font-size: 13px; padding: 4px 12px; } #ride-name { font-size: 17px; }
+            #tracks { padding: 1px; } #tracks .card { flex: 0 0 auto; max-width: none; padding: 3px 14px 4px; flex-direction: row; gap: 8px; } #tracks canvas { width: 40px; } #tracks strong { font-size: 12px; white-space: nowrap; }
+            #tabs { display: flex; } #tabs .card { flex: 1; text-align: center; padding: 3px 8px; } #bench { gap: 6px; } #bench h2 { display: none; } [data-tab="up"] #kit-box, [data-tab="kit"] #up-box { display: none; } .up .sub { display: none !important; } .up, .kit-row { padding: 2px 0; } .buy { padding: 4px 10px; } .kit-row .step { height: 30px; } .up:first-child, .kit-row:first-child { border: 0; } #strip > .step { height: 36px; }
+            #lift { min-height: 60px; } #garage-box h2 { font-size: 20px; } #car-about { display: none; } #cars .card { height: 52px; flex-basis: 46px; } #cars .pic { max-height: 42px; } #cars { padding: 4px; } .stat { margin: 0; font-size: 13px; line-height: 1.3; } #stats .bar { height: 9px; }
+            .go { padding-block: 6px max(7px, env(safe-area-inset-bottom)); } .go .main { padding: 8px 34px; font-size: 21px; } #goal { font-size: 13px; line-height: 1.3; }
+        }
 
         /* ---------- HUD ---------- */
         #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000, 0 0 8px #000a; font-variant-numeric: tabular-nums; }
@@ -209,16 +244,16 @@
                 @starting-style { dialog.box[open] { transform: translateY(-110vh) rotate(5deg); } }
                 header::after { animation: belt 2.4s linear infinite; }
                 h1 span { animation: slam .5s cubic-bezier(.2, 1.5, .4, 1) backwards; animation-delay: calc(var(--i) * 55ms + 120ms); }
-                #menu.enter :is(#mode, section) { animation: rise .5s cubic-bezier(.2, 1.1, .4, 1) backwards; animation-delay: calc(var(--n, 0) * 70ms + 180ms); }
+                #menu.enter :is(#info, #stand, #mycar, #strip, #garage-box, #bench) { animation: rise .5s cubic-bezier(.2, 1.1, .4, 1) backwards; animation-delay: calc(var(--n, 0) * 70ms + 180ms); }
                 #menu.enter .go { animation: lift .45s .35s cubic-bezier(.2, 1.2, .4, 1) backwards; }
                 .card { transition: border-color .15s, filter .15s, transform .22s cubic-bezier(.3, 1.8, .5, 1); }
                 .card:has(:checked) { transform: rotate(-1deg) scale(1.02); } .pills .card:has(:checked) { transform: rotate(-1.5deg) scale(1.03); }
                 .card:not(.locked):active { transform: scale(.96); }
                 #start::before { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, #0000 42%, #ffffff5c 50%, #0000 58%); animation: glint 4.5s 1.5s infinite; translate: -110% 0; }
-                .stamped .done, #res-title { animation: stamp .4s .35s cubic-bezier(.3, 1.3, .5, 1) backwards; }
+                #stamp:not([hidden]), #res-title { animation: stamp .4s .35s cubic-bezier(.3, 1.3, .5, 1) backwards; }
                 #res-money div { animation: rise .35s backwards; animation-delay: calc(var(--i) * 170ms + 650ms); }
                 #credits.gain { animation: pop .45s; }
-                #stage.swap { animation: slam .45s cubic-bezier(.2, 1.3, .4, 1); } #res-car { animation: stamp .4s 1.1s cubic-bezier(.3, 1.3, .5, 1) backwards; }
+                #res-car { animation: stamp .4s 1.1s cubic-bezier(.3, 1.3, .5, 1) backwards; }
                 #brief { animation: stamp .3s cubic-bezier(.3, 1.3, .5, 1); }
                 #big.hit { animation: stamp .28s cubic-bezier(.3, 1.3, .5, 1); }
             }
@@ -231,10 +266,7 @@
         @keyframes stamp { from { transform: scale(2.6) rotate(-10deg); opacity: 0; } }
         @keyframes pop { 40% { transform: scale(1.18); } }
 
-        @media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } }
-        /* on its side: the car next to its figures, so both are in sight */
-        @media (max-height: 480px) and (min-width: 600px) { #table { float: left; width: 38%; height: 132px; } #stats { margin-left: 41%; } #upgrades { clear: both; } #cars .card { height: 104px; } #cars .pic { max-height: 58px; } }
-        @media (max-width: 480px) { #stage { padding: 14px 12px; gap: 4px 12px; } #stage strong { font-size: 16px; } .main { padding-inline: 24px; } .go .sub { display: none; } .go .wrap { justify-content: center; } .box { padding: 28px 18px 18px; } .box h2 { font-size: 36px; } td, th { font-size: 13px; } }
+        @media (max-width: 480px) { .main { padding-inline: 24px; } .box { padding: 28px 18px 18px; } .box h2 { font-size: 36px; } td, th { font-size: 13px; } }
         @media (max-height: 480px) { #centre { top: 8%; } .touch #centre { top: 58px; } }
         .touch #big { min-height: 0; } .touch #message { font-size: 17px; } .touch #warn { font-size: 19px; }
         [data-hunt] #place-of { font-size: 18px; }
@@ -246,26 +278,25 @@
 <body data-state="menu">
     <canvas id="view" aria-label="Versenypálya"></canvas>
 
-    <main id="menu" hidden>
-        <header><canvas id="scene" aria-hidden="true"></canvas><div class="wrap"><h1 aria-label="Halálfutam"></h1><div class="foot"><div id="credits"></div><button class="plain settings" type="button">Beállítások</button></div></div></header>
-        <div class="wrap">
-            <div id="mode" class="pills" role="radiogroup" aria-label="Játékmód"></div>
-            <div class="cols">
-                <div>
-                    <section><h2><span id="tracks-title">Pálya</span> <span class="sub" id="tracks-note"></span></h2><p id="story"></p><div id="tracks" class="cards" role="radiogroup" aria-label="Pálya"></div>
-                        <div id="options"><div class="row"><span>Napszak</span><div id="light" class="pills" role="radiogroup" aria-label="Napszak"></div></div>
-                        <div class="row" id="laps-row"><span>Körök</span><div id="laps" class="pills" role="radiogroup" aria-label="Körök száma"></div></div>
-                        <div class="row"><span>Ellenfelek</span><div id="skill" class="pills" role="radiogroup" aria-label="Ellenfelek ereje"></div></div></div>
-                    </section>
-                </div>
-                <div>
-                    <section id="garage-box"><h2><span id="car-name"></span><span class="arrows"><button id="prev" class="step" type="button" aria-label="Előző kocsi">‹</button><button id="next" class="step" type="button" aria-label="Következő kocsi">›</button></span></h2>
-                        <div id="cars" role="radiogroup" aria-label="Kocsi"></div><div class="sub" id="car-about"></div><canvas id="table" aria-hidden="true"></canvas><div id="stats"></div><div id="upgrades"></div></section>
-                    <section><h2>Induló felszerelés <span class="sub" id="slots"></span></h2><div id="kit"></div></section>
-                </div>
-            </div>
+    <main id="menu" data-page="home" hidden>
+        <header><div id="credits"></div><div id="mode" class="pills" role="radiogroup" aria-label="Játékmód"></div>
+            <button class="plain settings" type="button" aria-label="Beállítások"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M10.3 2h3.4l.5 2.7 1.7.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.7 2.3.5v3.4l-2.3.5-.7 1.7 1.6 2.3-2.4 2.4-2.3-1.6-1.7.7-.5 2.7h-3.4l-.5-2.7-1.7-.7-2.3 1.6-2.4-2.4L5 16.3l-.7-1.7L2 14.1v-3.4l2.3-.5L5 8.5 3.4 6.2l2.4-2.4 2.3 1.6 1.7-.7zM12 8.6a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2z"/></svg><span>Beállítások</span></button></header>
+        <div id="home">
+            <div id="banner"><canvas id="scene" aria-hidden="true"></canvas><h1 aria-label="Halálfutam"></h1></div>
+            <section id="info" class="panel"><div id="kicker"></div><h2 id="track-name"></h2><div id="twist"></div><p id="story"></p><div id="prize"></div><div id="options"></div><div id="pips" aria-hidden="true"></div><button id="new-campaign" type="button">Új kampány</button></section>
+            <section id="stand"><canvas id="board" aria-hidden="true"></canvas><div id="stamp" hidden>Teljesítve</div><div id="facts"></div></section>
+            <button id="mycar" class="panel" type="button"><canvas id="ride" aria-hidden="true"></canvas><span><strong id="ride-name"></strong><span class="sub" id="ride-note"></span><span class="more">Garázs ›</span></span></button>
+            <div id="strip"><button id="tracks-prev" class="step" type="button" aria-label="Előző pályák">‹</button><div id="tracks" role="radiogroup" aria-label="Pálya"></div><button id="tracks-next" class="step" type="button" aria-label="További pályák">›</button></div>
         </div>
-        <div class="go"><div class="wrap"><div><div id="goal"></div><div class="sub" id="best"></div></div><button id="start" class="main" type="button">Rajt</button></div></div>
+        <div id="workshop" hidden>
+            <section id="garage-box" class="panel"><h2 id="car-name"></h2><div class="sub" id="car-about"></div>
+                <div id="lift"><button id="prev" class="step" type="button" aria-label="Előző kocsi">‹</button><canvas id="table" aria-hidden="true"></canvas><button id="next" class="step" type="button" aria-label="Következő kocsi">›</button></div>
+                <div id="cars" role="radiogroup" aria-label="Kocsi"></div><div id="stats"></div></section>
+            <div id="bench"><div id="tabs" class="pills" role="radiogroup" aria-label="Garázs"></div>
+                <section id="up-box" class="panel"><h2>Fejlesztés</h2><div id="upgrades"></div></section>
+                <section id="kit-box" class="panel"><h2>Induló felszerelés <span class="sub" id="slots"></span></h2><div id="kit"></div></section></div>
+        </div>
+        <div class="go"><div id="aim"><div id="goal"></div><div class="sub" id="best"></div></div><div id="garage-note" class="sub" hidden>A pénz és a kocsik közösek a kampányban és a szabad futamban.</div><button id="start" class="main" type="button">Rajt</button><button id="done" class="main" type="button" hidden>Kész</button></div>
     </main>
 
     <div id="hud" hidden>
@@ -292,9 +323,6 @@
         </div>
     </div>
 
-    <dialog id="stages" class="box" closedby="any" aria-labelledby="stages-title"><h2 id="stages-title">Állomások</h2><p class="sub">Amit már elértél, azt bármikor újra megfuthatod.</p>
-        <div id="stage-list" class="cards" role="radiogroup" aria-label="Állomás"></div>
-        <div class="btns"><button id="stages-close" class="main" type="button">Vissza</button><button id="new-campaign" class="plain" type="button">Új kampány</button></div></dialog>
     <dialog id="settings" class="box" closedby="any" aria-labelledby="settings-title"><h2 id="settings-title" tabindex="-1" autofocus>Beállítások</h2>
         <div class="row"><span>Nyelv</span><div id="set-lang" class="pills" role="radiogroup" aria-label="Nyelv"></div></div>
         <div class="row"><span>Grafika</span><div id="set-gfx" class="pills" role="radiogroup" aria-label="Grafika"></div><p class="sub" id="gfx-about"></p></div>

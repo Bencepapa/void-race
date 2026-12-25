@@ -87,9 +87,9 @@ export class RaceDriver {
         let want = 99;
         const aLat = 19 * this.skill * this.pace;
         for (let x = 2; x < 90; x += 4) {
-            const k = Math.abs(this.ahead(x).k);
+            const at = this.ahead(x), k = Math.abs(at.k);
             if (k < 0.004) continue;
-            want = Math.min(want, Math.sqrt(aLat / k + 2 * 11 * Math.max(0, x - 6)));
+            want = Math.min(want, Math.sqrt((aLat * Math.max(0.5, at.g)) / k + 2 * (at.g < 1 ? 7 : 11) * Math.max(0, x - 6)));
         }
         if (this.pace < 1) want = Math.min(want, rc.def.top * this.pace);
         if (Math.abs(alpha) > 0.7) want = Math.min(want, 13);
@@ -119,7 +119,8 @@ export class RaceDriver {
         const add = (x, y, r, cost) => { if (Math.hypot(x - b.pos.x, y - b.pos.y) < reach + 6) things.push({ x, y, r, cost }); };
         for (const m of race.mines) if (m.by !== rc || race.t - m.at > 2) add(m.x, m.y, 1.2, 9);
         for (const o of race.oils) if (o.by !== rc || race.t - o.at > 2) add(o.x, o.y, o.r, 6);
-        for (const c of race.clutter) add(c.body.pos.x, c.body.pos.y, 0.8, c.kind === 'cone' ? 0.2 : c.kind === 'barrel' ? 4 : 2);
+        for (const c of race.clutter) add(c.body.pos.x, c.body.pos.y, 0.8, c.kind === 'cone' ? 0.2 : c.kind === 'bomb' ? 12 : c.kind === 'barrel' ? 4 : 2);
+        for (const c of race.track.craters) add(c.x, c.y, c.r, 3);
         for (const it of race.items) if (it.wait <= 0) add(it.x, it.y, 0.6, it.type === 'repair' && rc.hp > rc.maxHp * 0.9 ? 0 : -1.2);
         for (const o of race.racers) if (o !== rc) {
             const slower = o.dead || dot(o.car.body.vel, f) < v - 2;

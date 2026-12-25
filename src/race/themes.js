@@ -70,4 +70,16 @@ export const THEMES = {
             return container(r, 2);
         },
     },
+    // ash-grey snow over everything that was hit
+    winter: {
+        ground: '#c6cdd1', specks: ['#d6dcdf', '#b3bcc2', '#e4e8ea', '#a4aeb5'], bank: '#5d574f', water: '#5f8a2e', wave: '#d4f56a', dirt: '#87898a', dust: '#dfe7ec', film: 'rgba(196,208,218,0.42)',
+        lamps: [['#ffd9a0', '#a8ff6a'], 24], plants: [0.34, ['bare']], every: 10, snow: true, pits: 70, day: '#dfe5ec', liquid: 'Sugárzó vízbe',
+        scatter(r) {
+            const k = r();
+            if (k < 0.2) return { kind: 'panzer', hl: 3.6, hw: 2.05, turn: r() * 6.28, extra: { tall: 1.9, color: pickOf(r, ['#4d5446', '#5a5548', '#454a4e']), gun: r() * 2.4 - 1.2 } };
+            if (k < 0.62) return { kind: 'shell', hl: 5 + r() * 5, hw: 4 + r() * 3, turn: r() * 0.3 - 0.15, extra: { tall: 2.5 + r() * 5, color: pickOf(r, ['#6f6a66', '#7b6a60', '#5f6469', '#80746a']), broken: r() * 100 } };
+            if (k < 0.7) return { kind: 'warhead', hl: 2.5, hw: 0.95, turn: r() * 6.28, extra: { tall: 1.7, color: '#56603f' } };
+            return rock(r, ['#8d979e', '#9aa4aa', '#7f888f'], 0.8);
+        },
+    },
 };

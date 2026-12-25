@@ -10,6 +10,8 @@
 //   ships     moored hulls you can drive on: { x, y, a, len, w, props } with props in the
 //             ship's own frame [kind, u, v, halfL, halfW, tall, colour]; a 'deck' branch runs
 //             over one, and `planks` is the share of it that also covers the water before it
+//   ice       slippery patches along a path: { path, at, len, w, lat }; lakes: frozen { x, y, rx, ry }
+//   craters   bomb craters in the road: { path, at, lat, r }
 
 export const TRACKS = [
     {
@@ -177,6 +179,31 @@ export const TRACKS = [
             { path: 0, at: 0.75, n: 2 }, { path: 1, at: 0.8, n: 2 },
         ],
     },
+    {
+        id: 'winter', name: 'Nukleáris tél', blurb: 'Hó, tükörjég és fel nem robbant bombák. Aki itt kapkod, az csúszik.',
+        theme: 'winter', light: 'day', width: 19, seed: 131,
+        main: [[0, 0], [90, -8], [170, 10], [225, 65], [215, 140], [150, 178], [80, 162], [30, 195], [-45, 215], [-125, 190], [-162, 125], [-128, 62], [-165, 5], [-140, -52], [-70, -45]],
+        branches: [
+            { name: 'Befagyott tó', a: 2, b: 6, pts: [[150, 60], [112, 112]], width: 12, kind: 'ice' },
+            { name: 'Nagy kráter', a: 8, b: 11, pts: [[-62, 158], [-84, 104]], width: 11, kind: 'dirt' },
+        ],
+        water: [{ pts: [[-73.5, 130.5], [-72.5, 131]], width: 17 }],
+        lakes: [{ x: 132, y: 86, rx: 44, ry: 36 }],
+        ice: [
+            { path: 'main', at: 0.1, len: 26, w: 9, lat: -3 }, { path: 'main', at: 0.235, len: 34, w: 12, lat: 2 }, { path: 'main', at: 0.4, len: 24, w: 10, lat: 4 },
+            { path: 'main', at: 0.53, len: 30, w: 9, lat: -4 }, { path: 'main', at: 0.66, len: 28, w: 12, lat: 1 }, { path: 'main', at: 0.8, len: 24, w: 10, lat: -3 }, { path: 'main', at: 0.93, len: 22, w: 8, lat: 4 },
+        ],
+        craters: [{ path: 'main', at: 0.155, lat: 5, r: 3.6 }, { path: 'main', at: 0.33, lat: -5, r: 3.2 }, { path: 'main', at: 0.475, lat: 4, r: 4 }, { path: 'main', at: 0.605, lat: -5, r: 3.4 }, { path: 'main', at: 0.87, lat: 5, r: 3.8 }],
+        ramps: [{ path: 1, at: 0.33, len: 8, h: 1.8, w: 9 }, { path: 'main', at: 0.05, len: 7, h: 1.3, w: 7, lat: -4 }],
+        clutter: [
+            { path: 'main', at: 0.13, kind: 'bomb', n: 1, lat: -7 }, { path: 'main', at: 0.29, kind: 'bomb', n: 1, lat: 6.5 }, { path: 'main', at: 0.44, kind: 'barrel', n: 3, lat: -6 }, { path: 'main', at: 0.575, kind: 'bomb', n: 1, lat: 6.5 },
+            { path: 'main', at: 0.72, kind: 'crate', n: 4, lat: -5 }, { path: 'main', at: 0.84, kind: 'bomb', n: 1, lat: -7 }, { path: 0, at: 0.55, kind: 'bomb', n: 1, lat: 4 }, { path: 1, at: 0.8, kind: 'barrel', n: 2, lat: 3 },
+        ],
+        items: [
+            { path: 'main', at: 0.07, n: 3 }, { path: 'main', at: 0.2, n: 3 }, { path: 'main', at: 0.36, n: 2 }, { path: 'main', at: 0.5, n: 3 }, { path: 'main', at: 0.63, n: 3 }, { path: 'main', at: 0.76, n: 2 }, { path: 'main', at: 0.95, n: 3 },
+            { path: 0, at: 0.35, n: 2 }, { path: 0, at: 0.72, n: 2 }, { path: 1, at: 0.72, n: 2 },
+        ],
+    },
     // ---- hunts: `hunt` names an entry of HUNTS (foes.js); `hazards` are wrecks on the road ----
     {
         id: 'convoy', name: 'Konvojtámadás', blurb: 'Széles országút, egy tanker és hét kísérő. Robbantsd fel, vagy foglald el.',
@@ -216,3 +243,37 @@ export const TRACKS = [
         ],
     },
 ];
+
+// ---------- the same circuits, mirrored and the other way round ----------
+// The id carries it: 'docks-m', 'docks-r', 'docks-mr'.
+export const TWISTS = { '': 'Eredeti', m: 'Tükrözött', r: 'Visszafelé', mr: 'Tükrözött, visszafelé' };
+function mirrored(d) {
+    const p = ([x, y]) => [-x, y], lat = (o) => (o.lat ? { ...o, lat: -o.lat } : o);
+    return {
+        ...d, main: d.main.map(p), branches: d.branches.map((b) => ({ ...b, pts: b.pts.map(p) })), water: d.water.map((w) => ({ ...w, pts: w.pts.map(p) })),
+        ships: d.ships?.map((s) => ({ ...s, x: -s.x, a: Math.PI - s.a, props: s.props.map(([k, u, v, ...o]) => [k, u, -v, ...o]) })),
+        lakes: d.lakes?.map((l) => ({ ...l, x: -l.x })), ice: d.ice?.map(lat), craters: d.craters?.map(lat), ramps: d.ramps.map(lat), clutter: d.clutter.map(lat),
+        hazards: d.hazards?.map((h) => ({ ...lat(h), turn: -h.turn })),
+    };
+}
+// `backwards` tells the builder to put the ramps on the other side of what they jump.
+function reversed(d) {
+    const N = d.main.length, turn = (o) => ({ ...o, at: 1 - o.at, ...(o.lat ? { lat: -o.lat } : {}) });
+    return {
+        ...d, backwards: true, main: [d.main[0], ...d.main.slice(1).reverse()],
+        branches: d.branches.map((b) => ({ ...b, a: (N - b.b) % N, b: (N - b.a) % N, pts: [...b.pts].reverse() })),
+        ice: d.ice?.map(turn), craters: d.craters?.map(turn), ramps: d.ramps.map(turn), clutter: d.clutter.map(turn), items: d.items.map(turn), hazards: d.hazards?.map(turn),
+    };
+}
+const made = new Map(TRACKS.map((t) => [t.id, Object.assign(t, { base: t.id, twist: '' })]));
+export function trackById(id) {
+    if (made.has(id)) return made.get(id);
+    const [base, twist] = id.split('-');
+    let d = made.get(base);
+    if (!d || !TWISTS[twist]) return null;
+    if (twist.includes('m')) d = mirrored(d);
+    if (twist.includes('r')) d = reversed(d);
+    d = { ...d, id, base, twist, preview: undefined };
+    made.set(id, d);
+    return d;
+}

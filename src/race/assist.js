@@ -24,10 +24,10 @@ export class TouchDriver {
         const { path, q } = h, edge = Math.max(0.5, path.width / 2 - 2.8);
         const lat = (p.y - q.y) * q.tx - (p.x - q.x) * q.ty, to = path.at(q.s + 8 + v * 0.45, clamp(lat, -edge, edge));
         let safe = 99;
-        const grip = rc.car.cfg.lateralDamping / rc.car.cfg.mass / 2.9; // 1 = an average car on tarmac
+        const grip = rc.base.lateralDamping / rc.car.cfg.mass / 2.9; // 1 = an average car on tarmac
         for (let x = 2; x < 80; x += 4) {
-            const k = Math.abs(path.at(q.s + x).k);
-            if (k > 0.004) safe = Math.min(safe, Math.sqrt((21 * Math.min(1.2, grip)) / k + 2 * 12 * Math.max(0, x - 6)));
+            const at = path.at(q.s + x), k = Math.abs(at.k);
+            if (k > 0.004) safe = Math.min(safe, Math.sqrt((21 * Math.min(1.2, grip) * Math.max(0.5, at.g)) / k + 2 * (at.g < 1 ? 7 : 12) * Math.max(0, x - 6)));
         }
         this.road = { angle: Math.atan2(to.y - p.y, to.x - p.x), safe, near: h.d < path.width / 2 + 8, dir: Math.atan2(q.ty, q.tx) };
     }
