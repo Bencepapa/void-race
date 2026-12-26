@@ -1,4 +1,7 @@
 import { EngineVoice, Gearbox, engineOf } from './engine.js';
+import { Sfx } from './sfx.js';
+
+const PICKUP = { ammo: 'ammo', rocket: 'rocket', mine: 'mine', oil: 'oil', nitro: 'nitro', repair: 'repair', shield: 'shield' };
 
 // All sounds are synthesised with Web Audio: no files to load.
 export class RaceAudio {
@@ -15,6 +18,7 @@ export class RaceAudio {
         this.out.connect(comp).connect(c.destination);
         const n = c.sampleRate, buf = (this.noise = c.createBuffer(1, n, n)), d = buf.getChannelData(0);
         for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+        this.sfx = new Sfx(c, this.out);
     }
     setMuted(m) { this.muted = m; if (this.out) this.out.gain.value = m ? 0 : 0.6; }
 
@@ -96,31 +100,30 @@ export class RaceAudio {
     // Menu noises: 'tick' choosing, 'weld' an upgrade, 'slam' the shutters
     ui(kind) {
         if (!this.ctx) return;
-        if (kind === 'tick') { this.burst({ freq: 3200, to: 900, type: 'bandpass', dur: 0.05, vol: 0.22 }); this.tone({ freq: 340, to: 190, type: 'triangle', dur: 0.07, vol: 0.14 }); }
-        else if (kind === 'weld') { this.burst({ freq: 5200, to: 2600, type: 'bandpass', dur: 0.45, vol: 0.3 }); this.tone({ freq: 620, to: 540, type: 'triangle', dur: 0.4, vol: 0.12 }); }
-        else { this.burst({ freq: 700, to: 60, dur: 0.4, vol: 0.7 }); this.tone({ freq: 82, to: 40, type: 'sine', dur: 0.35, vol: 0.5 }); this.tone({ freq: 480, to: 430, type: 'triangle', dur: 0.5, vol: 0.07 }); }
+        this.sfx.play(kind, { tick: 0.3, weld: 0.5, slam: 0.85 }[kind]);
     }
-    beep(go) { if (this.ctx) this.tone({ freq: go ? 880 : 440, dur: go ? 0.5 : 0.18, vol: 0.2 }); }
+    // the start lamps, and the horn that lets them go
+    beep(go) { if (!this.ctx) return; this.sfx.play('relay', go ? 0.7 : 0.6); if (go) this.sfx.play('airhorn', 0.32); }
     // `near` 0..1: how loud, by distance; `me`: it's about the player
     event(e, near, me) {
         if (!this.ctx || near <= 0.02) return;
         switch (e.type) {
             case 'shot': if (this.rare('shot', 0.05)) this.burst({ freq: 2600, to: 500, dur: 0.09, vol: 0.26 * near }); break;
-            case 'spark': if (this.rare('spark', 0.07)) this.tone({ freq: 1900 + Math.random() * 1400, to: 900, type: 'triangle', dur: 0.05, vol: 0.06 * near }); break;
+            case 'spark': if (this.rare('spark', 0.07)) this.sfx.play('ping', 0.16 * near); break;
             case 'explosion': this.burst({ freq: 900, to: 45, dur: 1.1, vol: 0.95 * near }); this.tone({ freq: 95, to: 28, type: 'sine', dur: 0.7, vol: 0.7 * near }); break;
             case 'nuke': this.burst({ freq: 420, to: 24, dur: 2.6, vol: 1.1 * near }); this.tone({ freq: 60, to: 18, type: 'sine', dur: 2.2, vol: 0.95 * near }); break;
-            case 'tick': for (let i = 0; i < 5; i++) this.tone({ freq: 1500, dur: 0.05, vol: 0.2 * near, delay: i * 0.2 }); break;
+            case 'tick': for (let i = 0; i < 6; i++) this.sfx.play('clock', 0.5 * near, { delay: i * 0.18 }); break;
             case 'rocket': this.burst({ freq: 500, to: 2600, type: 'bandpass', dur: 0.7, vol: 0.5 * near }); break;
-            case 'bump': if (this.rare('bump', 0.12)) this.burst({ freq: 500 + e.dv * 40, to: 90, dur: 0.18, vol: Math.min(0.7, e.dv * 0.06) * near }); break;
-            case 'knock': if (this.rare('knock', 0.06)) this.tone({ freq: e.kind === 'barrel' ? 210 : 130, to: 70, type: 'triangle', dur: 0.12, vol: 0.3 * near }); break;
-            case 'smash': this.burst({ freq: 1800, to: 300, type: 'bandpass', dur: 0.22, vol: 0.5 * near }); break;
+            case 'bump': if (this.rare('bump', 0.12)) this.sfx.play('crunch', Math.min(0.8, e.dv * 0.07) * near, { rate: Math.max(0.75, 1.15 - e.dv * 0.02) }); break;
+            case 'knock': if (this.rare('knock', 0.06)) this.sfx.play({ barrel: 'drum', bomb: 'drum', wreck: 'crunch', tyres: 'rubber', cone: 'rubber' }[e.kind] ?? 'crate', 0.42 * near); break;
+            case 'smash': this.sfx.play('splinter', 0.65 * near); break;
             case 'splash': this.burst({ freq: 1600, to: 260, dur: 0.6, vol: 0.55 * near }); break;
-            case 'land': this.tone({ freq: 90, to: 40, type: 'sine', dur: 0.18, vol: 0.5 * near }); break;
-            case 'drop': this.tone({ freq: 320, to: 160, type: 'triangle', dur: 0.12, vol: 0.25 * near }); break;
-            case 'horn': this.tone({ freq: 233, dur: 0.5, vol: 0.13 * near }); this.tone({ freq: 294, dur: 0.5, vol: 0.11 * near }); break;
+            case 'land': this.sfx.play('land', 0.6 * near); break;
+            case 'drop': this.sfx.play('drop', 0.45 * near); break;
+            case 'horn': this.sfx.play('horn', 0.4 * near); break;
             case 'crippled': this.burst({ freq: 2400, to: 700, type: 'bandpass', dur: 0.9, vol: 0.4 }); break;
-            case 'pickup': if (me) { this.tone({ freq: 620, dur: 0.07, vol: 0.12 }); this.tone({ freq: 930, dur: 0.12, vol: 0.12, delay: 0.07 }); } break;
-            case 'lap': if (me) { this.tone({ freq: 523, dur: 0.1, vol: 0.14 }); this.tone({ freq: 784, dur: 0.2, vol: 0.14, delay: 0.1 }); } break;
+            case 'pickup': if (me) this.sfx.play(PICKUP[e.what] ?? 'ammo', 0.5); break;
+            case 'lap': if (me) this.sfx.play('bell', 0.3); break;
         }
     }
 }

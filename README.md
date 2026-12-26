@@ -60,6 +60,7 @@ workflow, under the run's artifacts); locally: `gradle -p android assembleDebug`
 - `src/race/scene.js` – the menu's road scene, turntable and rusty plates; the title font is Saira Stencil One (OFL, `concept/fonts`)
 - `src/race/i18n.js` – the texts in all four languages (the Hungarian one is the key)
 - `src/race/keys.js` – the keyboard and its remapping
+- `src/race/sfx.js` – clicks, clanks, pick-ups and horns, computed as struck objects
 - `src/race/kit.js` – what each upgrade looks like on a car
 - `src/race/music.js` – the menu's theme, played by code; name a recording in `FILE` to use that instead
 - `src/race/engine.js` – engine sounds and the gearbox (`audio.js` plays them)
